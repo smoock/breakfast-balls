@@ -1,0 +1,10 @@
+[
+  {"archetype":"The all-rounder","ratings":[6,6,6,6,6],"notes":["A little of everything.","A comfortable first pick." ]},
+  {"archetype":"The pin seeker","ratings":[5,8,7,6,4],"notes":["Accurate approaches, deft touch.","Big moments take a steady hand."]},
+  {"archetype":"The big hitter","ratings":[10,5,4,5,6],"notes":["The longest club in the kitchen.","Bring your touch around the green."]},
+  {"archetype":"The shot maker","ratings":[5,10,6,4,5],"notes":["The most forgiving full swing.","Earn your putts the hard way."]},
+  {"archetype":"The short-game chef","ratings":[7,5,9,4,5],"notes":["Big carry, delicate chips & pitches.","Keep the putter face square."]},
+  {"archetype":"The green reader","ratings":[4,6,7,9,4],"notes":["Soft hands, smooth putting.","Trades tee distance for finesse."]},
+  {"archetype":"The closer","ratings":[5,6,4,5,10],"notes":["Ice in the coffee. Calm under pressure.","Chips & pitches need a little care."]},
+  {"archetype":"The bold finisher","ratings":[9,4,8,5,4],"notes":["Big drives and a silky short game.","Full swings reward precise timing."]}
+]

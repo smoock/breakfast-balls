@@ -9,6 +9,11 @@ const SHOT_STYLES = [
 # Yards moved forward along the existing routing. All other starts stay intact.
 const CLUB_TEE_ADVANCE = [0,0,65,0,75,0,55,0,0,0,0,0,0,65,0,0,0,0]
 
+# Authored stroke indexes for fictional Magnolia Pines, not official course ratings.
+# Fixed for both tee sets; odd indexes on the front nine, even on the back nine.
+# Retain full-course indexes for nine-hole rounds and random three-hole selections.
+const HOLE_HANDICAPS = [7,13,17,9,1,15,5,11,3,6,2,16,10,12,8,18,14,4]
+
 static func hole_yards(index: int, tees: int=0) -> int:
 	return HOLES[index][2] - (CLUB_TEE_ADVANCE[index] if tees==1 else 0)
 
@@ -33,6 +38,30 @@ const GOLFERS = [
 	["Justin Thyme", "Never late to the tee", "#87c6b7"],
 	["Bubba Waffles", "Extra syrup. Extra draw.", "#e1a376"]
 ]
+# One shared source for native gameplay, the clubhouse and the online selector.
+# Ratings are 1–10, higher is better; every golfer spends the same 30 points.
+static var GOLFER_PROFILES: Array = JSON.parse_string(FileAccess.get_file_as_string("res://game/golfer_profiles.json"))
+const STAT_NAMES = ["Power", "Accuracy", "Touch", "Putting", "Composure"]
+const STAT_HINTS = ["Full-shot carry", "Full-swing forgiveness", "Chip & pitch forgiveness", "Putt forgiveness", "Steadier pressure timing"]
+enum GolferStat { POWER, ACCURACY, TOUCH, PUTTING, COMPOSURE }
+
+static func golfer_rating(golfer: int, stat: int) -> int:
+	return int(GOLFER_PROFILES[clampi(golfer,0,GOLFERS.size()-1)].ratings[stat])
+
+static func golfer_carry(golfer: int, club: int, style: int=0) -> float:
+	# One power rating; woods gain more than irons, wedges less. Touch shots and
+	# putter power scales stay familiar so distance control does not move around.
+	var step: float=0.025 if club<=3 else 0.0125 if club<=8 else 0.00625
+	var factor: float=1.0+(golfer_rating(golfer,GolferStat.POWER)-6)*step if style==0 and club!=13 else 1.0
+	return CLUBS[club][2]*SHOT_STYLES[style].range*factor
+
+static func face_error_scale(golfer: int, club: int, style: int=0) -> float:
+	var stat: int=GolferStat.PUTTING if club==13 else GolferStat.TOUCH if style>0 else GolferStat.ACCURACY
+	return 1.0-(golfer_rating(golfer,stat)-6)*0.08
+
+static func pressure_speed(golfer: int) -> float:
+	return 1.0+(10-golfer_rating(golfer,GolferStat.COMPOSURE))*0.025
+
 # Original layouts inspired by Augusta's terrain and strategic themes, not a replica.
 # name, par, yards, dogleg metres, elevation metres, hazard style
 const HOLES = [

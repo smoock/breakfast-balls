@@ -2,9 +2,9 @@
 <html lang="en" data-game-state="idle">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#173e32">
-  <meta name="description" content="Good swings. Bad puns. Great mornings. Play Breakfast Balls with friends online or on the same computer, right in your browser.">
+  <meta name="description" content="Good swings. Bad puns. Great mornings. Play Breakfast Balls with friends online or on the same device, right in your browser.">
   <title>Breakfast Balls · The Early Bird Golf Club</title>
   <style>
     :root { color-scheme: light; --cream: #f7f1dd; --paper: #fffbee; --green: #173e32; --muted: #577062; --gold: #edc56c; --line: #d8d9bf; }
@@ -68,7 +68,6 @@
     .footer p { margin: 0; }
     .footer a { color: inherit; text-underline-offset: 3px; }
     .footer .save-note { max-width: 430px; text-align: right; }
-    .desktop-note { display: none; margin-top: 6px; font-weight: 650; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
     .noscript { padding: 15px 20px; background: var(--gold); color: var(--green); text-align: center; }
     dialog { width: min(560px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 30px; background: var(--paper); color: var(--green); box-shadow: 0 20px 90px #102e2640; }
@@ -86,8 +85,8 @@
     html[data-game-state="playing"] body { background: #102e26; }
     html[data-game-state="playing"] .topbar { min-height: 58px; padding-top: 8px; padding-bottom: 8px; color: var(--cream); }
     html[data-game-state="playing"] .brand-caption { color: #adc4b5; }
-    html[data-game-state="playing"] .text-button { color: var(--cream); border-color: #516b5c; }
-    html[data-game-state="playing"] .text-button:hover { background: #315345; }
+    html[data-game-state="playing"] .topbar .text-button { color: var(--cream); border-color: #516b5c; }
+    html[data-game-state="playing"] .topbar .text-button:hover { background: #315345; }
     html[data-game-state="playing"] main { align-content: center; padding: 0 16px; }
     html[data-game-state="playing"] .stage { width: min(1280px, calc((100svh - 110px) * 1.6), calc(100vw - 32px)); aspect-ratio: 1.6; border-radius: 5px; box-shadow: none; }
     html[data-game-state="playing"] #canvas { visibility: visible; }
@@ -95,7 +94,65 @@
     html[data-game-state="playing"] .footer .save-note, html[data-game-state="playing"] .pill { display: none; }
     @media (min-width: 1600px) { .landing { min-height: 710px; } }
     @media (max-width: 950px) { .intro { padding: 45px 32px; } .landing { min-height: 540px; } .art-caption, .course-label { margin-left: 24px; margin-right: 24px; } .course-label { left: 0; right: 0; } .art-caption p { font-size: 22px; } .stamp { width: 64px; height: 64px; font-size: 15px; } }
-    @media (max-width: 680px) { .topbar { min-height: 70px; width: calc(100% - 32px); gap: 8px; } .brand { gap: 9px; } .brand-name { font-size: 10px; } .brand-caption { font-size: 8px; } .brand-mark { width: 33px; height: 33px; } .pill { display: none; } main { padding: 0 16px; } .landing { grid-template-columns: 1fr; min-height: 0; } .intro { padding: 36px 28px 38px; } h1 { font-size: 66px; margin-top: 22px; } .description { margin-bottom: 25px; } .illustration { min-height: 240px; } .course-art { height: 420px; top: -88px; } .course-label { top: 19px; } .art-caption { margin-bottom: 20px; } .art-caption p { font-size: 22px; } .footer { width: calc(100% - 32px); flex-direction: column; gap: 12px; } .footer .save-note { text-align: left; } .desktop-note { display: block; } .text-button { font-size: 11px; padding: 7px 9px; } .toolbar { gap: 6px; } html[data-game-state="playing"] .brand-caption { display: none; } html[data-game-state="playing"] .brand-name { display: none; } html[data-game-state="playing"] .stage { width: min(1280px, calc((100svh - 112px) * 1.6), calc(100vw - 32px)); } html[data-game-state="playing"] .footer { margin-top: 10px; } .control-list > div { grid-template-columns: 115px 1fr; gap: 10px; } dialog { padding: 24px; } }
+    @media (max-width: 680px) { .topbar { min-height: 70px; width: calc(100% - 32px); gap: 8px; } .brand { gap: 9px; } .brand-name { font-size: 10px; } .brand-caption { font-size: 8px; } .brand-mark { width: 33px; height: 33px; } .pill { display: none; } main { padding: 0 16px; } .landing { grid-template-columns: 1fr; min-height: 0; } .intro { padding: 36px 28px 38px; } h1 { font-size: 66px; margin-top: 22px; } .description { margin-bottom: 25px; } .illustration { min-height: 240px; } .course-art { height: 420px; top: -88px; } .course-label { top: 19px; } .art-caption { margin-bottom: 20px; } .art-caption p { font-size: 22px; } .footer { width: calc(100% - 32px); flex-direction: column; gap: 12px; } .footer .save-note { text-align: left; } .text-button { font-size: 11px; padding: 7px 9px; } .toolbar { gap: 6px; } html[data-game-state="playing"] .brand-caption { display: none; } html[data-game-state="playing"] .brand-name { display: none; } html[data-game-state="playing"] .stage { width: min(1280px, calc((100svh - 112px) * 1.6), calc(100vw - 32px)); } html[data-game-state="playing"] .footer { margin-top: 10px; } .control-list > div { grid-template-columns: 115px 1fr; gap: 10px; } dialog { padding: 24px; } }
+    .touch-help { display: none; }
+    html[data-phone-layout="true"] .touch-help { display: block; }
+    html[data-phone-layout="true"] .desktop-help { display: none; }
+    html[data-phone-layout="true"] {
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --tools-height: 44px;
+      --play-width: 100vw;
+      --play-height: 100dvh;
+    }
+    html[data-phone-layout="true"] .app { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+    html[data-phone-layout="true"] .text-button { min-height: 44px; }
+    /* Godot positions its keyboard proxy in viewport coordinates. Inside our
+       positioned stage it must cover the canvas without scrolling the stage. */
+    html[data-phone-layout="true"] .stage > :is(input, textarea) {
+      inset: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      font-size: 16px;
+    }
+    html[data-phone-layout="true"] .primary, html[data-phone-layout="true"] .online-launch { min-width: min(246px, 100%); }
+    html[data-phone-layout="true"] dialog { width: min(560px, calc(100% - var(--safe-left) - var(--safe-right) - 24px)); max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 20px); overflow: auto; overscroll-behavior: contain; }
+    html[data-phone-layout="true"] .touch-help .control-list > div { grid-template-columns: 80px 1fr; }
+    /* Size the hidden backing store for the first frame before the landing page goes away. */
+    html[data-phone-layout="true"][data-game-state="loading"] #canvas { width: calc(var(--play-width) - var(--safe-left) - var(--safe-right)); height: calc(var(--play-height) - var(--tools-height) - var(--safe-top) - var(--safe-bottom)); }
+    html[data-phone-layout="true"][data-game-state="playing"] .app {
+      display: grid;
+      grid-template: var(--tools-height) minmax(0, 1fr) / minmax(0, 1fr) auto;
+      height: var(--play-height);
+      min-height: 0;
+      overflow: hidden;
+    }
+    html[data-phone-layout="true"][data-game-state="playing"] .topbar { grid-area: 1 / 1 / 2 / -1; width: 100%; min-height: 0; padding: 0 6px; }
+    html[data-phone-layout="true"][data-game-state="playing"] .brand-name, html[data-phone-layout="true"][data-game-state="playing"] .brand-caption { display: none; }
+    html[data-phone-layout="true"][data-game-state="playing"] .toolbar { gap: 4px; }
+    html[data-phone-layout="true"][data-game-state="playing"] .topbar .text-button, html[data-phone-layout="true"][data-game-state="playing"] .online-bar .text-button { padding: 4px 8px; border-color: transparent; font-size: 12px; }
+    html[data-phone-layout="true"][data-game-state="playing"] main { grid-area: 2 / 1 / 3 / -1; display: block; min-width: 0; min-height: 0; padding: 0; }
+    html[data-phone-layout="true"][data-game-state="playing"] main .stage { width: 100%; height: 100%; aspect-ratio: auto; max-width: none; border-radius: 0; }
+    html[data-phone-layout="true"][data-game-state="playing"] .footer { display: none; }
+    /* A desktop playtest can opt into phone proportions using ?preview=phone. */
+    @media (pointer: fine) and (min-width: 701px) {
+      html[data-phone-preview="true"] { --play-width: 390px; --play-height: min(100dvh, 844px); }
+      html[data-phone-preview="true"] dialog { max-width: calc(var(--play-width) - 20px); }
+      html[data-phone-preview="true"] body { background: #102e26; }
+      html[data-phone-preview="true"] .app { width: var(--play-width); min-height: 0; max-height: var(--play-height); overflow: auto; margin: max(0px, calc((100dvh - 844px) / 2)) auto 0; background: var(--cream); }
+      html[data-phone-preview="true"] .topbar { width: calc(100% - 24px); min-height: 60px; }
+      html[data-phone-preview="true"] .pill, html[data-phone-preview="true"] #fullscreen { display: none; }
+      html[data-phone-preview="true"] main { padding: 0 12px; }
+      html[data-phone-preview="true"] .landing { grid-template-columns: 1fr; min-height: 0; }
+      html[data-phone-preview="true"] .intro { padding: 30px 24px; }
+      html[data-phone-preview="true"] h1 { font-size: 62px; margin: 20px 0; }
+      html[data-phone-preview="true"] .illustration { min-height: 210px; }
+      html[data-phone-preview="true"] .footer { width: calc(100% - 32px); flex-direction: column; gap: 8px; }
+      html[data-phone-preview="true"] .footer .save-note { text-align: left; }
+      html[data-phone-preview="true"][data-game-state="playing"] .app { overflow: hidden; background: #102e26; }
+    }
     @media (prefers-reduced-motion: no-preference) { button { transition: background-color .15s; } }
   </style>
   $GODOT_HEAD_INCLUDE
@@ -142,7 +199,7 @@
               <progress id="progress" aria-label="Loading Breakfast Balls"></progress>
               <span class="load-detail" id="load-detail">The first visit takes a moment.</span>
             </div>
-            <p class="under-button" id="launch-note"><strong>1–4 locally · 2–4 online</strong><br>Keyboard + mouse or trackpad. No account needed.</p>
+            <p class="under-button" id="launch-note"><strong>1–4 locally · 2–4 online</strong><br>Touch, keyboard, mouse or trackpad. No account needed.</p>
           </div>
           <div class="illustration" aria-hidden="true">
             <div class="course-label"><div class="eyebrow">Magnolia Pines<br><span style="font-weight:400;letter-spacing:.06em">A little slice of the good life.</span></div><div class="number">18<small>HOLES / PAR 72</small></div></div>
@@ -167,12 +224,22 @@
       </section>
     </main>
     <footer class="footer">
-      <p id="footer-hint">Made for a leisurely round on your desktop.<span class="desktop-note">For the full game, use a computer with a keyboard and mouse.</span></p>
-      <p class="save-note">Swing guidance and club records are saved in this browser. Online rooms reconnect in the same tab; local rounds are not saved. <a href="third-party-notices.txt" target="_blank" rel="noopener">Credits</a></p>
+      <p id="footer-hint">Magnolia Pines · The Early Bird Golf Club</p>
+      <p class="save-note">Club records are shared across all players. Swing guidance is saved in this browser. Online rooms reconnect in the same tab; local rounds are not saved. <a href="third-party-notices.txt" target="_blank" rel="noopener">Credits</a></p>
     </footer>
   </div>
   <dialog id="help" aria-labelledby="help-title">
     <div class="dialog-head"><div><div class="eyebrow">A quick warm-up</div><h2 id="help-title">Find your swing.</h2></div><button id="close-help" class="text-button close-button" aria-label="Close controls">Close</button></div>
+    <div class="touch-help">
+      <p class="lead">Start with Short-game practice to try a few shots.</p>
+      <dl class="control-list">
+        <div><dt>Aim</dt><dd>Swipe across the fairway, or tap the arrows to fine-tune your aim.</dd></div>
+        <div><dt>Club</dt><dd>Tap your club to open the bag, then tap the club you want.</dd></div>
+        <div><dt>Swing</dt><dd>Hold Swing to build power. Release as the contact needle crosses the center, or slide off the button and release to cancel.</dd></div>
+        <div><dt>Yardage book</dt><dd>Tap Map for a closer look at the hole.</dd></div>
+      </dl>
+    </div>
+    <div class="desktop-help">
     <p class="lead">Click the game to give it keyboard focus. In a round, press Escape to pause. Start with Short-game practice in the clubhouse to get a feel for it.</p>
     <dl class="control-list">
       <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Aim, or drag across the course.</dd></div>
@@ -184,6 +251,7 @@
       <div><dt><kbd>H</kbd> / <kbd>Esc</kbd></dt><dd>In-game help / pause.</dd></div>
     </dl>
     <p class="dialog-note"><kbd>Shift</kbd> + <kbd>Tab</kbd> moves from the game to these page controls. Full screen is optional. Click inside the game to enable sound; adjust it in the game's Settings.</p>
+    </div>
   </dialog>
   <dialog id="online-dialog" aria-labelledby="online-title">
     <div class="dialog-head"><div><div class="eyebrow">A foursome, wherever you are</div><h2 id="online-title">Meet on the first tee.</h2></div><button id="online-close" class="text-button close-button" aria-label="Close online room">Close</button></div>
@@ -197,6 +265,7 @@
           <label>Your name <input id="online-name" name="name" maxlength="5" pattern="[A-Za-z]{1,5}" value="BIRDY" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="online-name-help"><span id="online-name-help">1–5 letters, shown on the scorecard.</span></label>
           <label>Your golfer <select id="online-golfer" name="golfer"><option value="0">Ernie Eggs</option><option value="1">Thotty Scheffler</option><option value="2">Rory Whacklroy</option><option value="3">Ballin Morikowa</option><option value="4">Jon Rahmlette</option><option value="5">Bready Couples</option><option value="6">Justin Thyme</option><option value="7">Bubba Waffles</option></select></label>
         </div>
+        <section id="online-golfer-stats" aria-label="Selected golfer abilities" aria-live="polite"></section>
         <fieldset id="online-course-options"><legend>Create a room</legend><div class="online-fields">
           <label>Game <select id="online-mode"><option value="0">Stroke play</option><option value="1">Skins</option><option value="2">Pin Challenge</option></select></label>
           <label>Round <select id="online-holes"><option value="3">3 holes</option><option value="9">9 holes</option><option value="18">18 holes</option></select></label>
@@ -213,11 +282,13 @@
       <ol id="online-roster" class="online-roster" aria-label="Golfers in the room"></ol>
       <p id="online-lobby-hint" class="dialog-note"></p>
       <button id="online-start" class="primary online-primary" hidden>Tee off together <span aria-hidden="true">→</span></button>
+      <button id="online-room-recover" class="text-button" hidden>Recover interrupted shot</button>
       <button id="online-return" class="text-button" hidden>Back to the round</button>
       <button id="online-lobby-leave" class="text-button">Leave room</button>
     </div>
-    <div id="online-recovery-note" class="dialog-note" hidden>The golfer whose shot was interrupted can reconnect. After a minute, anyone can restore the position before that shot using the room bar.</div>
+    <div id="online-recovery-note" class="dialog-note" hidden>The golfer whose shot was interrupted can reconnect. After a minute, anyone can restore the position before that shot using the recovery button.</div>
   </dialog>
+  <!--GOLFER_PROFILES-->
   <script src="online.js"></script>
   <div class="sr-only" id="announcement" role="status" aria-live="polite"></div>
   <script>
@@ -229,10 +300,45 @@
       const canvas = byId('canvas');
       const play = byId('play');
       const help = byId('help');
+      const phone = matchMedia('(any-pointer: coarse) and (max-width: 700px) and (max-height: 1100px), (any-pointer: coarse) and (max-height: 700px) and (max-width: 1100px)');
+      const previewPhone = new URLSearchParams(location.search).get('preview') === 'phone';
+      const usePhoneLayout = () => phone.matches || previewPhone;
       let state = 'idle';
       let loadTimer;
       let stalledTimer;
       let lastDownloadedBytes = 0;
+
+      function sizeCanvas() {
+        if (state !== 'loading' && state !== 'playing') return;
+        const width = usePhoneLayout() ? canvas.clientWidth : 1280;
+        const height = usePhoneLayout() ? canvas.clientHeight : 800;
+        if (width < 1 || height < 1) return;
+        if (canvas.width !== width) canvas.width = width;
+        if (canvas.height !== height) canvas.height = height;
+      }
+
+      function updateControls() {
+        const online = document.documentElement.dataset.online === 'true';
+        const keyboard = 'use the arrow keys to aim, Q and E to change clubs, and hold Space then release to swing.';
+        const touch = 'use the aim and club controls, then hold Swing to build power and release to shoot.';
+        const controls = usePhoneLayout() ? touch : keyboard;
+        byId('canvas-instructions').textContent = (online ? 'On your turn, ' + controls : controls[0].toUpperCase() + controls.slice(1))
+          + (online ? ' The scorecard appears when all golfers finish a hole.' : usePhoneLayout() ? '' : ' Tab opens the scorecard. Escape pauses.')
+          + ' Shift plus Tab leaves the game and moves to the page controls.';
+        if (state === 'playing') byId('footer-hint').textContent = online
+          ? 'Play your own shots · Keep this tab open during your shot · Shift + Tab for page controls'
+          : 'Click the game to play · H for help · Esc to pause · Shift + Tab for page controls';
+      }
+
+      function updatePhoneLayout() {
+        document.documentElement.dataset.phoneLayout = String(usePhoneLayout());
+        document.documentElement.dataset.phonePreview = String(previewPhone && !phone.matches);
+        sizeCanvas();
+        updateControls();
+      }
+      phone.addEventListener('change', updatePhoneLayout);
+      new ResizeObserver(sizeCanvas).observe(canvas);
+      updatePhoneLayout();
 
       function watchProgress() {
         clearTimeout(stalledTimer);
@@ -276,10 +382,10 @@
       function checkBrowser() {
         if (location.protocol === 'file:') throw new Error('Open the hosted game link. This game cannot run by opening the HTML file directly.');
         if (!window.isSecureContext) throw new Error('Use the HTTPS version of this page. Local development also works on localhost.');
-        if (!('WebAssembly' in window)) throw new Error('This browser cannot run the game. Try an up-to-date desktop browser with WebAssembly support.');
+        if (!('WebAssembly' in window)) throw new Error('This browser cannot run the game. Try an up-to-date browser with WebAssembly support.');
         const testCanvas = document.createElement('canvas');
         const gl = testCanvas.getContext('webgl2');
-        if (!gl) throw new Error('WebGL 2 is unavailable. Enable hardware acceleration in your browser, or try an up-to-date desktop browser.');
+        if (!gl) throw new Error('WebGL 2 is unavailable. Enable hardware acceleration in your browser, or try an up-to-date browser.');
         const release = gl.getExtension('WEBGL_lose_context');
         if (release) release.loseContext();
       }
@@ -290,6 +396,7 @@
         try {
           checkBrowser();
           setState('loading');
+          sizeCanvas();
           play.hidden = true;
           byId('play-online').hidden = true;
           byId('loading').hidden = false;
@@ -302,7 +409,7 @@
           await loadEngineScript();
           const missing = Engine.getMissingFeatures({ threads: threadsEnabled });
           if (missing.length) throw new Error('This browser is missing a game requirement: ' + missing.join('; '));
-          const engine = new Engine({ ...config, canvas, canvasResizePolicy: 0, focusCanvas: false });
+          const engine = new Engine({ ...config, canvas, canvasResizePolicy: 0, focusCanvas: false, experimentalVK: phone.matches || config.experimentalVK });
           window.__breakfastEngine = engine;
           await engine.startGame({
             onProgress(current, total) {
@@ -339,12 +446,13 @@
         setState('playing');
         byId('landing').hidden = true;
         byId('resume').hidden = false;
-        byId('footer-hint').textContent = 'Click the game to play · H for help · Esc to pause · Shift + Tab for page controls';
-        byId('announcement').textContent = 'Game ready. Keyboard focus is in the game.';
+        sizeCanvas();
+        updateControls();
+        byId('announcement').textContent = 'Game ready.';
         canvas.focus({ preventScroll: true });
       }
 
-      window.BreakfastLaunch = Object.freeze({ start, get state() { return state; } });
+      window.BreakfastLaunch = Object.freeze({ start, updateControls, get state() { return state; }, get phoneLayout() { return usePhoneLayout(); } });
       play.addEventListener('click', start);
       byId('resume').addEventListener('click', () => canvas.focus({ preventScroll: true }));
       byId('controls').addEventListener('click', () => help.showModal());

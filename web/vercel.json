@@ -2,13 +2,111 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
   "buildCommand": "",
-  "installCommand": "",
+  "installCommand": "npm ci --omit=dev --ignore-scripts",
   "outputDirectory": "public",
-  "regions": ["sfo1"],
-  "functions": {"api/room.js": {"maxDuration": 10}},
+  "regions": [
+    "sfo1"
+  ],
+  "functions": {
+    "api/leaderboard.js": {
+      "maxDuration": 15
+    },
+    "api/room.js": {
+      "maxDuration": 10
+    },
+    "api/stripe-webhook.js": {
+      "maxDuration": 15
+    },
+    "api/feedback.js": {
+      "maxDuration": 60
+    }
+  },
   "headers": [
-    { "source": "/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] },
-    { "source": "/index.wasm", "headers": [{ "key": "Content-Type", "value": "application/wasm" }] },
-    { "source": "/index.pck", "headers": [{ "key": "Content-Type", "value": "application/octet-stream" }] }
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/index.wasm",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/wasm"
+        }
+      ]
+    },
+    {
+      "source": "/index.pck",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/octet-stream"
+        }
+      ]
+    },
+    {
+      "source": "/admin/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/admin/feedback",
+      "destination": "/feedback-admin.html"
+    },
+    {
+      "source": "/admin/",
+      "destination": "/feedback-admin.html"
+    },
+    {
+      "source": "/admin/admin.js",
+      "destination": "/feedback-admin.js"
+    },
+    {
+      "source": "/admin/admin.css",
+      "destination": "/feedback-admin.css"
+    },
+    {
+      "source": "/admin/sw.js",
+      "destination": "/feedback-sw.js"
+    },
+    {
+      "source": "/admin/manifest.webmanifest",
+      "destination": "/feedback.webmanifest"
+    },
+    {
+      "source": "/admin/icon.svg",
+      "destination": "/feedback-icon.svg"
+    },
+    {
+      "source": "/admin/icon.png",
+      "destination": "/feedback-icon.png"
+    }
   ]
 }

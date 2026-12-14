@@ -17,6 +17,16 @@ html[data-online="true"][data-game-state="playing"] .stage { width: min(1280px, 
 #online-dialog fieldset { border: 0; border-top: 1px solid var(--line); padding: 16px 0 0; margin: 23px 0 0; }
 #online-dialog legend { padding-right: 12px; font-size: 11px; font-weight: 750; text-transform: uppercase; letter-spacing: .08em; }
 .online-primary { min-width: 0; width: 100%; margin-top: 18px; min-height: 47px; }
+#online-golfer-stats { margin-top: 18px; padding: 16px; border-radius: 9px; background: #173d33; color: #f5efd9; }
+#online-golfer-stats:empty { display: none; }
+#online-golfer-stats > strong { color: #eec66c; font-size: 14px; }
+#online-golfer-stats p { font-size: 12px; line-height: 1.5; margin: 6px 0 14px; }
+#online-golfer-stats > small { display: block; margin-top: 12px; font-size: 10px; color: #a8bdb0; }
+.golfer-stat { display: grid; grid-template-columns: 82px 1fr 34px; align-items: center; column-gap: 10px; margin: 8px 0; font-size: 12px; }
+.golfer-stat small { grid-column: 2 / 4; color: #a8bdb0; font-size: 10px; margin-top: 3px; }
+.golfer-stat-bar { height: 12px; background: #102b24; border: 1px solid #53745c; border-radius: 3px; overflow: hidden; position: relative; }
+.golfer-stat-bar > span { display: block; height: 100%; background: #eec66c; }
+.golfer-stat-bar::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(to right, transparent 0 calc(10% - 2px), #173d33 calc(10% - 2px) 10%); }
 .online-join-row { display: flex; gap: 10px; }
 .online-join-row input { flex: 1; }
 .online-message:empty { display: none; }
@@ -37,3 +47,13 @@ html[data-online="true"][data-game-state="playing"] .stage { width: min(1280px, 
 #online-resume-room { width: 100%; margin-bottom: 19px; }
 #online-reset { display: block; margin: -8px auto 20px; }
 @media (max-width: 680px) { .online-bar { gap: 6px; } #online-bar-status { order: 5; flex-basis: 100%; padding-left: 0; } .online-fields { gap: 10px; } .online-invite-card { padding: 13px; } #online-room-code { font-size: 23px; } .online-bar .text-button { font-size: 10px; padding: 6px 8px; } html[data-online="true"][data-game-state="playing"] .stage { width: min(1280px, calc((100svh - 185px) * 1.6), calc(100vw - 32px)); } }
+
+/* On a phone the room and turn status share the play toolbar. Room opens
+   the roster, invite, recovery and leave actions without taking a second row. */
+html[data-phone-layout="true"] #online-dialog { max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 20px); }
+html[data-phone-layout="true"] #online-dialog :is(input, select) { font-size: 16px; min-height: 44px; }
+html[data-phone-layout="true"][data-online="true"][data-game-state="playing"] .topbar { grid-column: 2; }
+html[data-phone-layout="true"][data-online="true"][data-game-state="playing"] .topbar :is(.brand, #resume) { display: none; }
+html[data-phone-layout="true"][data-game-state="playing"] .online-bar { grid-area: 1 / 1; width: 100%; min-width: 0; margin: 0; padding: 0; border-radius: 0; gap: 0; flex-wrap: nowrap; background: none; }
+html[data-phone-layout="true"] #online-bar-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+html[data-phone-layout="true"] .online-bar :is(#online-bar-invite, #online-leave, #online-recover) { display: none; }

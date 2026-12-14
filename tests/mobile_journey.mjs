@@ -1,0 +1,223 @@
+// Drive the exported game with real Chromium touch input. The Godot snapshot is read-only.
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices } from 'playwright';
+
+const baseURL = process.env.WEB_URL || 'http://127.0.0.1:8060';
+const output = new URL('../test-results/', import.meta.url);
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome' });
+const portrait = { width: 390, height: 844 };
+const context = await browser.newContext({ ...devices['Pixel 7'], viewport: portrait, deviceScaleFactor: 2 });
+const page = await context.newPage();
+const cdp = await context.newCDPSession(page);
+const errors = [];
+page.on('pageerror', error => errors.push(error.message));
+page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
+page.setDefaultTimeout(90000);
+const canvas = page.locator('#canvas');
+const snapshot = () => page.evaluate(() => window.__breakfastBallsState);
+const screenshot = name => page.screenshot({ path: fileURLToPath(new URL(`mobile-${name}.png`, output)) });
+
+async function logRendererSample(orientation) {
+  const data = await page.evaluate(() => {
+    const gl = document.querySelector('#canvas').getContext('webgl2');
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const { hud_size, performance } = window.__breakfastBallsState;
+    return { renderer: gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), hud_size, ...performance };
+  });
+  console.log(`TEE ${orientation}`, JSON.stringify(data));
+}
+
+async function expectField(key, value) {
+  try {
+    await page.waitForFunction(([key, value]) => window.__breakfastBallsState?.[key] === value, [key, value]);
+  } catch (error) { throw new Error(`Waiting for ${key} = ${value}`, { cause: error }); }
+}
+
+async function target(action) {
+  try {
+    await page.waitForFunction(key => Boolean(window.__breakfastBallsState?.touch_targets?.[key]), action);
+  } catch (error) { throw new Error(`Waiting for visible touch target ${action}`, { cause: error }); }
+  const { hud_size: [width, height], touch_targets } = await snapshot();
+  const [x, y, w, h] = touch_targets[action];
+  const box = await canvas.boundingBox();
+  assert(box, 'canvas is visible');
+  assert(Math.abs(box.width / box.height - width / height) < 0.03, 'phone canvas matches the HUD aspect ratio');
+  assert(x >= -0.1 && y >= -0.1 && x + w <= width + 0.1 && y + h <= height + 0.1, `${action} fits inside HUD`);
+  const point = { x: box.x + (x + w / 2) * box.width / width, y: box.y + (y + h / 2) * box.height / height };
+  assert(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.id === 'canvas', point), `${action} is reachable`);
+  return { ...point, width: w * box.width / width, height: h * box.height / height };
+}
+
+async function tap(action) {
+  const { x, y } = await target(action);
+  await page.touchscreen.tap(x, y);
+}
+
+async function touch(type, points = []) {
+  await cdp.send('Input.dispatchTouchEvent', {
+    type,
+    touchPoints: points.map(({ x, y }, index) => ({ id: index + 1, x, y, radiusX: 4, radiusY: 4, force: 1 })),
+  });
+}
+
+async function charge() {
+  const pad = await target('swing');
+  await touch('touchStart', [pad]);
+  await page.waitForFunction(() => window.__breakfastBallsState?.swing_power > 0.12);
+  return pad;
+}
+
+async function rotate(width, height) {
+  await page.setViewportSize({ width, height });
+  await page.waitForFunction(expected => {
+    const size = window.__breakfastBallsState?.hud_size;
+    const canvas = document.querySelector('#canvas').getBoundingClientRect();
+    return size && Math.abs(canvas.width - expected.width) < 2 && (size[0] > size[1]) === (expected.width > expected.height) &&
+      Math.abs(canvas.width / canvas.height - size[0] / size[1]) < 0.03;
+  }, { width, height });
+}
+
+async function checkDock() {
+  for (const action of ['swing', 'bag', 'map', 'aim:-1', 'aim:1']) {
+    const { width, height } = await target(action);
+    assert(Math.min(width, height) >= 40, `${action} touch target is ${width.toFixed(1)} × ${height.toFixed(1)} CSS pixels`);
+  }
+}
+
+try {
+  await mkdir(output, { recursive: true });
+  await page.goto(baseURL);
+  await page.getByRole('button', { name: 'Play in browser' }).tap();
+  await expectField('state', 'menu');
+  page.setDefaultTimeout(30000);
+  await expectField('mobile_layout', true);
+  await screenshot('clubhouse');
+  await rotate(667, 375);
+  const menuBox = await canvas.boundingBox();
+  const menuPoint = fraction => ({ x: menuBox.x + menuBox.width * 0.25, y: menuBox.y + menuBox.height * fraction });
+  await touch('touchStart', [menuPoint(0.7)]);
+  for (const fraction of [0.63, 0.56, 0.49, 0.42, 0.35, 0.28, 0.21]) {
+    await touch('touchMove', [menuPoint(fraction)]);
+  }
+  await touch('touchEnd');
+  await tap('leaderboard');
+  await expectField('state', 'leaderboard');
+  await tap('closeleaderboard');
+  await expectField('state', 'menu');
+  await rotate(portrait.width, portrait.height);
+  await tap('play');
+  await expectField('state', 'name_entry');
+  await tap('name');
+  const nameInput = page.locator('.stage > input:focus');
+  await nameInput.waitFor({ state: 'visible' });
+  await nameInput.fill('ACE');
+  await expectField('name_entry_value', 'ACE');
+  await tap('confirmname');
+  await expectField('state', 'aim');
+  assert.equal((await snapshot()).player_tags[0], 'ACE');
+  await checkDock();
+  await screenshot('portrait-tee');
+  await logRendererSample('portrait');
+  await rotate(320, 568);
+  await checkDock();
+  await rotate(360, 640);
+  await checkDock();
+  console.log('PASS swipe clubhouse to records, edit scorecard name, reach the tee, portrait controls fit');
+
+  const tee = await snapshot();
+  await tap('bag');
+  await target('selectclub:13');
+  await screenshot('portrait-bag');
+  const choice = tee.club === 3 ? 4 : 3;
+  await tap(`selectclub:${choice}`);
+  await expectField('club', choice);
+  await tap('aim:1');
+  await page.waitForFunction(previous => window.__breakfastBallsState.aim !== previous, tee.aim);
+  const aimed = await snapshot();
+  const course = await target('aimcourse');
+  await touch('touchStart', [course]);
+  await touch('touchMove', [{ x: course.x - 40, y: course.y }]);
+  await touch('touchEnd');
+  await page.waitForFunction(previous => window.__breakfastBallsState.aim !== previous, aimed.aim);
+  await tap('map');
+  await target('closemap');
+  await screenshot('portrait-map');
+  await tap('closemap');
+  assert.equal((await snapshot()).strokes, 0);
+  await tap('more');
+  await tap('card');
+  await expectField('state', 'scorecard');
+  await tap('next');
+  await expectField('state', 'aim');
+  assert.deepEqual((await snapshot()).ball, tee.ball, 'viewing the scorecard keeps the lie');
+  console.log('PASS select a club, fine aim, drag the fairway and read the yardage book');
+
+  await charge();
+  await screenshot('portrait-swing');
+  await touch('touchCancel');
+  await expectField('swing_power', 0);
+  assert.equal((await snapshot()).strokes, 0, 'interrupted contact cancels the pending shot');
+  const held = await charge();
+  await touch('touchMove', [{ x: held.x, y: held.y - held.height }]);
+  await touch('touchEnd');
+  await expectField('swing_power', 0);
+  assert.equal((await snapshot()).strokes, 0, 'sliding off Swing abandons the shot');
+  await charge();
+  await rotate(844, 390);
+  await touch('touchEnd');
+  await expectField('swing_power', 0);
+  assert.equal((await snapshot()).state, 'aim', 'turning the phone mid-swing preserves the lie');
+  assert.equal((await snapshot()).strokes, 0, 'turning the phone mid-swing costs no stroke');
+  await checkDock();
+  await screenshot('landscape-tee');
+  await logRendererSample('landscape');
+  await rotate(568, 320);
+  await checkDock();
+  await rotate(667, 375);
+  await checkDock();
+  await tap('map');
+  await target('closemap');
+  await screenshot('landscape-map');
+  await rotate(portrait.width, portrait.height);
+  await target('closemap');
+  assert.equal((await snapshot()).book_open, true, 'turning the phone keeps the map open');
+  await rotate(667, 375);
+  await tap('closemap');
+  console.log('PASS canceled touch and rotation clear charge, landscape controls and map fit');
+
+  await charge();
+  await touch('touchEnd');
+  await expectField('state', 'flight');
+  assert.equal((await snapshot()).strokes, 1, 'a release launches exactly one shot');
+  await expectField('state', 'result');
+  assert.notDeepEqual((await snapshot()).ball, tee.ball, 'shot travels across the course');
+  await screenshot('landscape-result');
+  await tap('continue');
+  await expectField('state', 'aim');
+  await rotate(390, 844);
+  await tap('more');
+  await tap('pause');
+  await expectField('state', 'pause');
+  await tap('menu');
+  await expectField('state', 'menu');
+  await tap('practice');
+  await expectField('practice_active', true);
+  await expectField('club', 13);
+  await charge();
+  await touch('touchEnd');
+  await expectField('state', 'flight');
+  await expectField('state', 'result');
+  await tap('continue');
+  await expectField('state', 'aim');
+  assert.equal((await snapshot()).strokes, 0, 'practice retry returns to a fresh shot');
+  console.log('PASS landscape tee shot, continue, pause, return to clubhouse and portrait practice putt');
+  assert.deepEqual(errors, [], 'browser and engine console errors');
+} catch (error) {
+  await screenshot('failure').catch(() => {});
+  console.error('STATE', await snapshot().catch(() => null), '\nBROWSER ERRORS', errors);
+  throw error;
+} finally {
+  await browser.close();
+}

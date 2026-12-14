@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 const url = process.env.WEB_URL || 'http://127.0.0.1:8061';
 const artifacts = new URL('../test-results/', import.meta.url);
 await mkdir(artifacts, { recursive: true });
-const browser = await chromium.launch({ channel: 'chrome', headless: process.env.HEADED !== '1' });
+const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome', headless: process.env.HEADED !== '1' });
 const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
 const pages = await Promise.all(contexts.map(context => context.newPage()));
 const errors = [];

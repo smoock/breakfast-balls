@@ -2,7 +2,9 @@
 
 The web edition runs the existing golf game in a browser: Magnolia Pines, the same swing and ball physics, practice, Stroke Play, Skins, Pin Challenge, 1–4 players sharing one device, and private online rooms for 2–4 players. Players open a link and press Play; they do not install Godot or download a desktop application.
 
-**Play now: [breakfast-balls.vercel.app](https://breakfast-balls.vercel.app).** The public HTTPS build was verified against the local manifest on September 21, 2026. It completed an actual practice shot with zero browser errors and a full online round in two independent browser sessions, including refresh and network recovery.
+**Play now: [breakfast-balls.vercel.app](https://breakfast-balls.vercel.app).** The November 30, 2026 release added the woodland graphics, illustrated yardage book, and revised golfer swing. All 18 public assets matched tested build `69550089c52b`. On the live site, Chromium opened both book views and completed a practice pitch with zero browser errors. The public leaderboard read also passed.
+
+The golfer-abilities update was published on November 3, 2026. The public HTTPS build matches the approved local manifest. Live checks verified all eight online-selector profiles, narrow-screen layout, a real practice shot, and a Pin Challenge shot handing off from Rory to Bready with their distinct ratings and carry distances; both browser journeys completed with zero browser errors. Earlier online-round verification covered two independent browser sessions, refresh and network recovery.
 
 ## Stack and decision
 
@@ -21,16 +23,16 @@ Three.js with TypeScript and Vite would be a good foundation for a new browser g
 
 ## Build and preview
 
-Prerequisites: Python 3, Godot 4.7.2, and matching standard export templates. Install templates through Godot's **Editor → Manage Export Templates**. Blender and Node.js are not required to build the browser edition from the retained GLB assets.
+Prerequisites: Python 3, Godot 4.7.2, and matching standard export templates. Install templates through Godot's **Editor → Manage Export Templates**. Blender and Node.js are not required to build the browser edition from the retained GLB assets. Node.js 22 is used for the local API preview.
 
 Run from the repository root:
 
 ```sh
 python3 tools/build_web.py
-python3 tools/serve_web.py --port 8060
+node tools/serve_online.mjs --port 8060
 ```
 
-Open [the local preview](http://127.0.0.1:8060/). The preview server serves only the generated website, with the WebAssembly MIME type set correctly. Stop it with Ctrl+C. It is a development server, not a production host.
+Open [the local preview](http://127.0.0.1:8060/). The preview server serves the generated website and local room/leaderboard APIs with isolated in-memory storage. Production uses Redis; local preview records disappear when the server stops. Stop it with Ctrl+C. It is a development server, not a production host.
 
 If Godot is installed elsewhere, select its executable explicitly:
 
@@ -46,17 +48,19 @@ The default outputs are:
 - `builds/web/build-info.json`: engine version, byte sizes, estimated gzip sizes, and SHA-256 hashes for generated files. The gzip figures are estimates, not measured network transfers.
 - `builds/breakfast-balls-web.zip`: a portable archive of the static website, with `index.html` at its root.
 
-The finished browser bundle is approximately 43.9 MiB uncompressed, or 15.4 MiB using the build script's gzip estimate. The builder imports a temporary clean staging project. Only staged portrait imports receive a 512-pixel size limit; retained portrait images and native export settings keep their original quality. Blender source files, development tools, tests, backups, and review screenshots are excluded from the game pack. Browser-specific graphics settings reduce MSAA and shadow-map size. Service-worker/PWA caching is disabled for this first edition, so ordinary reloads retrieve the current build.
+The finished browser bundle is approximately 51.6 MiB uncompressed, or 23.0 MiB using the build script's gzip estimate. The builder imports a temporary clean staging project. Only staged portrait imports receive a 512-pixel size limit; retained portrait images and native export settings keep their original quality. Blender source files, development tools, tests, backups, and review screenshots are excluded from the game pack. Browser-specific graphics settings reduce MSAA and shadow-map size. Service-worker/PWA caching is disabled for this first edition, so ordinary reloads retrieve the current build.
 
-This build reads the checkout at `/Users/stephenmoock/Documents/ChatGPT/Breakfast Balls`. Its starting game source matched the separate desktop project at `/Users/stephenmoock/Documents/ChatGPT/Godot/breakfast-balls`. The two folders are independent: later changes in the desktop editor are not automatically copied here, and changes here are not automatically copied into that editor project. Reconcile the intended source changes before exporting a new edition.
+Build from the current Git checkout containing the root `project.godot`. The older desktop editor copy is independent. Start cloud development from GitHub `main` as described in [CLOUD.md](CLOUD.md).
 
 ## Browser scope
 
-The first release targets desktop and laptop browsers with a keyboard and mouse or trackpad. Chrome, Edge, and Firefox are the initial browser targets. Safari and mobile devices need their own gameplay and performance checks; a page loading on a phone does not establish usable touch controls or acceptable frame rate. Native performance measurements are not browser performance results.
+The phone layout in this checkout supports portrait and landscape play. Drag the fairway or tap the arrows to aim. Tap the current club for the bag and estimated distances, or the mini map for the yardage book. Hold the gold swing button to build power, then lift to hit. Sliding off the button cancels the shot. For a desktop playtest, open the local preview with `?preview=phone`.
 
-Choose **Play online** to create a private room, share its invite link or six-character code, and start when two to four players have joined. Everyone uses their own computer and controls their own golfer. Local hot-seat play remains available. Online rooms need the configured room API and Redis database; a static-only copy supports local play. See [ONLINE.md](ONLINE.md) for setup, reconnect behavior, and verification. There are no player accounts, public matchmaking, or online leaderboards.
+Run `BROWSER_CHANNEL=chromium npm run test:mobile` against the local web build for a touch-driven round and practice putt. The browser test covers touch input and rotation. Check frame pacing, thumb reach and release timing on physical phones before a mobile release.
 
-Swing-input guidance and local club records remain in the current browser's storage. Local rounds are not saved; online rooms retain their shared checkpoint for 24 hours. Online rounds do not write local club records. Tee selection and sound choice are not saved as browser preferences. Clearing site data removes them; another browser or device has a separate record book. Browser storage restrictions can prevent persistence. Audio and fullscreen depend on player interaction. See [Godot's browser limitations](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html#limitations).
+Choose **Play online** to create a private room, share its invite link or six-character code, and start when two to four players have joined. Each player controls their own golfer from their device. Local hot-seat play remains available. Online rooms need the configured room API and Redis database; a static-only copy supports local play. See [ONLINE.md](ONLINE.md) for setup, reconnect behavior, and verification. The shared club record book is available across browsers and online rooms. There are no player accounts or public matchmaking.
+
+The displayed club record book is shared across all players through `/api/leaderboard`, with permanent Redis storage and separate Championship/Club tee books. Eligible local/hot-seat and accepted online results contribute. Names accept 1–5 letters. Local swing guidance and personal-best history stay in browser storage; previous browser-only records are retained locally and are not automatically imported into the shared book. Offline submissions are saved for retry; the UI labels cached shared results when the service is unavailable. Local rounds are not saved; online rooms retain their shared checkpoint for 24 hours. Tee selection and sound choice are not saved as browser preferences. Browser storage restrictions can prevent persistence. Audio and fullscreen depend on player interaction. See [Godot's browser limitations](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html#limitations).
 
 ## Publish and update
 
@@ -98,7 +102,7 @@ npm run test:web
 node tests/web_shell.mjs
 ```
 
-The test runner requires Node.js 20 or later and an installed Google Chrome. It uses Playwright's `chrome` channel and runs headlessly by default. `HEADED=1 npm run test:web` shows the browser. `WEB_URL` selects another served build, and `BROWSER_CHANNEL` selects another installed compatible browser channel. Screenshots and the JSON report are written under `test-results/`.
+Use Node.js 22. The test runner uses headless Chrome by default. In Codex Cloud set `BROWSER_CHANNEL=chromium` to use the installed Playwright browser. On loopback URLs the test intercepts the Stripe response locally and checks the exact popup URL without contacting Stripe. `HEADED=1 npm run test:web` shows the browser. `WEB_URL` selects another served build, and `BROWSER_CHANNEL` selects another installed compatible browser channel. Screenshots and the JSON report are written under `test-results/`.
 
 Run the shared-gameplay and web-policy checks with the same Godot executable used for export:
 

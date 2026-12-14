@@ -115,6 +115,7 @@ func _publish_settle() -> void:
 
 func snapshot() -> Dictionary:
 	var result: Dictionary={"schema_version":VERSION,"round_holes":game.round_holes.duplicate(),"players":[],"ball_visible":game.ball.visible,"wind":[game.wind.x,game.wind.y],"tree_hits":[]}
+	result["record_lie"]=game.course.lie_at(game.ball_pos)
 	for field in SCALARS: result[field]=game.get(field)
 	for field in VECTORS: result[field]=_vector_array(game.get(field))
 	for player in game.players:
@@ -204,7 +205,7 @@ func apply_snapshot(data: Dictionary) -> void:
 	if hits is Array:
 		for index in hits.slice(0,256):
 			if _finite_number(index) and int(index)>=0 and int(index)<game.course.trees.size(): game.tree_hits[int(index)]=true
-	game.ball.position=game.ball_pos; game.ball.visible=bool(data.get("ball_visible",true))
+	game._sync_ball_visual(); game.ball.visible=bool(data.get("ball_visible",true))
 	game.cancel_swing_input(); game.focus_paused=false; game.overview=false
 	game.pending_shot_records.clear(); game.record_notice=""; game.replay_path.clear()
 	game.trail.clear(); game.trail_tick=0.0; game.result_time=0.0

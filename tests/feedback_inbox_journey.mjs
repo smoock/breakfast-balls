@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import { mkdir,writeFile } from 'node:fs/promises';
+import { hash,token } from '../server/feedback.mjs';
+import webpush from 'web-push';
+const base='http://localhost:18063';
+const setup=token(),workerToken=token(),keys=webpush.generateVAPIDKeys();
+const server=spawn(process.execPath,['tools/serve_online.mjs','--port','18063'],{env:{...process.env,FEEDBACK_ORIGIN:base,FEEDBACK_SETUP_HASH:hash(setup),FEEDBACK_WORKER_TOKEN:workerToken,FEEDBACK_VAPID_PUBLIC_KEY:keys.publicKey,FEEDBACK_VAPID_PRIVATE_KEY:keys.privateKey},stdio:['ignore','pipe','pipe']});
+let serverLog='';server.stdout.on('data',d=>serverLog+=d);server.stderr.on('data',d=>serverLog+=d);
+const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL || 'chrome',headless:process.env.HEADED!=='1'});
+await mkdir('test-results',{recursive:true});const checks=[];const errors=[];
+const check=(ok,label)=>{assert(ok,label);checks.push(label);console.log('PASS '+label);};
+try {
+  for(let i=0;i<60;i++){try{if((await fetch(base+'/admin/feedback')).ok)break;}catch{}await new Promise(r=>setTimeout(r,250));if(i===59)throw Error(serverLog);}
+  const player=await browser.newContext({viewport:{width:1440,height:1000}});const page=await player.newPage();page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base);await page.locator('#play').click();await page.waitForFunction(()=>window.__breakfastBallsState?.state==='menu',null,{timeout:90000});
+  const clickGame=async(x,y)=>{const box=await page.locator('#canvas').boundingBox();await page.mouse.click(box.x+x*box.width/1280,box.y+y*box.height/800);};
+  await clickGame(1150,763);await page.waitForFunction(()=>window.__breakfastBallsState?.feedback_visible===true);
+  await page.screenshot({path:'test-results/player-feedback-form.png'});
+  await page.keyboard.type('Putting aim feels too sensitive');await clickGame(600,310);await page.keyboard.type('Please reduce mouse putting sensitivity by fifteen percent. Keep keyboard controls unchanged.');
+  await page.screenshot({path:'test-results/player-feedback-filled.png'});
+  const submitted=page.waitForResponse(r=>r.url().endsWith('/api/feedback') && r.request().postDataJSON()?.op==='submit');
+  await clickGame(545,690);const submitResponse=await submitted;check(submitResponse.status()===200,'real in-game form delivers feedback');const receipt=await submitResponse.json();
+  await page.screenshot({path:'test-results/player-feedback-sent.png'});await page.keyboard.press('Escape');await page.waitForFunction(()=>window.__breakfastBallsState?.feedback_visible===false);
+  check((await page.evaluate(()=>window.__breakfastBallsState.state))==='menu','closing feedback returns to the clubhouse');
+  const owner=await browser.newContext({viewport:{width:393,height:852},deviceScaleFactor:1,isMobile:true,hasTouch:true,permissions:['notifications']});const inbox=await owner.newPage();inbox.on('pageerror',e=>errors.push(e.message));
+  const cdp=await owner.newCDPSession(inbox);await cdp.send('WebAuthn.enable');await cdp.send('WebAuthn.addVirtualAuthenticator',{options:{protocol:'ctap2',transport:'internal',hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
+  await inbox.goto(base+'/admin/feedback');await inbox.locator('#signin').waitFor({state:'visible'});check(await inbox.locator('#workspace').isHidden(),'anonymous visitors cannot see the inbox');
+  await inbox.locator('#setup-code').fill(setup);await inbox.locator('#register').click();await inbox.locator('#workspace').waitFor({state:'visible',timeout:20000});
+  check(await inbox.getByRole('heading',{name:'Putting aim feels too sensitive'}).isVisible(),'real WebAuthn registration unlocks submitted feedback');
+  await inbox.screenshot({path:'test-results/feedback-inbox-android.png',fullPage:true});
+  check(await inbox.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'inbox fits an Android phone viewport without horizontal scrolling');
+  const article=inbox.locator('article').first();await article.getByLabel('Approved change brief').fill('Reduce mouse putting sensitivity by 15%. Preserve keyboard and full-shot aiming.');await article.getByLabel('Acceptance checks').fill('Mouse putting aim moves 15% less. Keyboard and full-shot aiming remain unchanged.');await article.getByLabel('After the checks pass').selectOption('playtest');
+  await article.getByRole('button',{name:'Accept with changes'}).click();await inbox.getByRole('button',{name:'In progress',exact:true}).click();await inbox.getByText('Approved · queued',{exact:true}).waitFor();
+  const request=async(op,data={})=>{const r=await fetch(base+'/api/feedback',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${workerToken}`},body:JSON.stringify({op,...data})});const json=await r.json();assert(r.ok,JSON.stringify(json));return json;};
+  const {job,lease}=await request('worker_claim',{workerId:'browser-test'});check(job.id===receipt.id && job.approval.brief.includes('15%'),'worker receives the exact modified owner-approved brief');
+  const authority={id:job.id,lease,approvalHash:job.approval.hash};await request('worker_progress',{...authority,status:'testing'});const candidate={commit:'a'.repeat(40),artifactHash:'b'.repeat(64),testsPassed:true,summary:'Mouse and keyboard journeys passed.',preview:'https://example.vercel.app'};await request('worker_progress',{...authority,status:'ready_to_release',candidate});
+  await inbox.locator('#refresh').click();await inbox.getByRole('button',{name:/Needs review/}).click();await inbox.getByRole('button',{name:'Approve this release'}).waitFor();await inbox.screenshot({path:'test-results/feedback-playtest-android.png',fullPage:true});await inbox.getByRole('button',{name:'Approve this release'}).click();
+  check((await request('worker_claim',{workerId:'browser-test'})).job.releaseApprovedCommit===candidate.commit,'phone release approval binds to the tested commit');
+  await inbox.locator('#logout').click();await inbox.locator('#signin').waitFor({state:'visible'});await inbox.locator('#login').click();await inbox.locator('#workspace').waitFor({state:'visible'});check(true,'passkey login works after signing out');
+  await inbox.evaluate(async()=>{await navigator.serviceWorker.register('/admin/sw.js',{scope:'/admin/'});await navigator.serviceWorker.ready;});const sw=owner.serviceWorkers().find(w=>w.url().endsWith('/admin/sw.js'));assert(sw);
+  const notifications=await sw.evaluate(async()=>{let work;const event=new PushEvent('push',{data:JSON.stringify({title:'Breakfast Balls · Review requested',body:'New feedback is ready.',url:'/admin/feedback',tag:'journey-test'})});event.waitUntil=promise=>{work=promise;};self.dispatchEvent(event);await work;return (await self.registration.getNotifications()).map(n=>({tag:n.tag,data:n.data}));});
+  const notice=notifications.find(n=>n.tag==='journey-test');check(!!notice,'service worker displays a notification from a push event');check(notice.data.path==='/admin/feedback','notification carries the authenticated inbox destination');
+  await owner.close();await player.close();check(errors.length===0,'zero browser JavaScript errors');
+  await writeFile('test-results/feedback-inbox-report.json',JSON.stringify({checks,errors,scope:'Local memory backend; virtual WebAuthn authenticator; synthetic push event; real exported Godot game. Device delivery requires owner opt-in.'},null,2));
+}finally{await browser.close();server.kill('SIGTERM');}

@@ -1,0 +1,91 @@
+{
+  "method": "Native Godot Compatibility, 1280 x 800, VSync disabled. At each view, 30 warmup frames precede 120 timed frames. 01b-matched-tee and 09-putting use identical camera placements across versions. 01-tee is the shipping camera in each version.",
+  "timings": {
+    "before": {
+      "engine": "4.7.2-stable (official)",
+      "failures": [],
+      "renderer": "Apple M1",
+      "views": [
+        {
+          "camera": "(-0.915939, 3.449997, 10.96181)",
+          "draw_calls": 840,
+          "height": 800,
+          "median_ms": 11.502,
+          "p95_ms": 13.459,
+          "primitives": 3681284,
+          "state": "aim",
+          "view": "01-tee",
+          "width": 1280
+        },
+        {
+          "camera": "(-0.915935, 3.45, 10.9618)",
+          "draw_calls": 840,
+          "height": 800,
+          "median_ms": 11.183,
+          "p95_ms": 12.591,
+          "primitives": 3681284,
+          "state": "aim",
+          "view": "01b-matched-tee",
+          "width": 1280
+        },
+        {
+          "camera": "(-112.0, 1.33102, -482.348)",
+          "draw_calls": 885,
+          "height": 800,
+          "median_ms": 15.442,
+          "p95_ms": 17.814,
+          "primitives": 4248094,
+          "state": "aim",
+          "view": "09-putting",
+          "width": 1280
+        }
+      ]
+    },
+    "after": {
+      "engine": "4.7.2-stable (official)",
+      "failures": [],
+      "renderer": "Apple M1",
+      "views": [
+        {
+          "camera": "(-0.167999, 2.870003, 8.615936)",
+          "draw_calls": 441,
+          "height": 800,
+          "median_ms": 10.099,
+          "p95_ms": 11.685,
+          "primitives": 578544,
+          "state": "aim",
+          "view": "01-tee",
+          "width": 1280
+        },
+        {
+          "camera": "(-0.915935, 3.45, 10.9618)",
+          "draw_calls": 463,
+          "height": 800,
+          "median_ms": 9.483,
+          "p95_ms": 10.89,
+          "primitives": 568815,
+          "state": "aim",
+          "view": "01b-matched-tee",
+          "width": 1280
+        },
+        {
+          "camera": "(-112.0, 1.33102, -482.348)",
+          "draw_calls": 427,
+          "height": 800,
+          "median_ms": 11.623,
+          "p95_ms": 13.626,
+          "primitives": 553152,
+          "state": "aim",
+          "view": "09-putting",
+          "width": 1280
+        }
+      ]
+    }
+  },
+  "web_game_pack": {
+    "before_bytes": 6061192,
+    "after_bytes": 12148700,
+    "before_estimated_gzip_bytes": 6006654,
+    "after_estimated_gzip_bytes": 12011368
+  }
+}

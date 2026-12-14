@@ -31,8 +31,8 @@ func run() -> void:
 	game=Main.new(); game.sound_enabled=false; root.add_child(game)
 	game.set_process(false); game.set_physics_process(false); game.qa_mode=true; game.qa_step=1
 	game.records_enabled=false
-	game.preferences_path="/private/tmp/breakfast-feedback-preferences.cfg"
-	game.leaderboard_path="/private/tmp/breakfast-feedback-records.json"
+	game.preferences_path=OS.get_cache_dir()+"/breakfast-feedback-preferences.cfg"
+	game.leaderboard_path=OS.get_cache_dir()+"/breakfast-feedback-records.json"
 	game.leaderboard=game._default_leaderboard()
 	game.hud._action("input:1"); game.input_style=0; game._load_preferences()
 	check(game.input_style==1,"mouse guidance persists")

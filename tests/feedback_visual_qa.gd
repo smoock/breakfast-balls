@@ -13,7 +13,7 @@ func check(ok: bool,label: String) -> void:
 func capture(label: String) -> void:
 	game._process(0.0); game._update_camera(1.0,true); game.hud.queue_redraw()
 	await process_frame; await process_frame; await RenderingServer.frame_post_draw
-	root.get_texture().get_image().save_png("/private/tmp/breakfast-feedback-"+label+".png")
+	root.get_texture().get_image().save_png("/tmp/breakfast-feedback-"+label+".png")
 	print("FEEDBACK_QA_CAPTURE "+label)
 
 func click_action(action: String) -> void:
@@ -36,8 +36,8 @@ func key(code: Key,pressed: bool=true) -> void:
 func run() -> void:
 	game=Main.new(); game.sound_enabled=false; root.add_child(game)
 	game.set_process(false); game.set_physics_process(false); game.records_enabled=false; game.qa_mode=true; game.qa_step=1
-	game.preferences_path="/private/tmp/breakfast-feedback-visual-preferences.cfg"
-	game.leaderboard_path="/private/tmp/breakfast-feedback-visual-records.json"
+	game.preferences_path=OS.get_cache_dir()+"/breakfast-feedback-visual-preferences.cfg"
+	game.leaderboard_path=OS.get_cache_dir()+"/breakfast-feedback-visual-records.json"
 	game.input_style=0
 	await capture("menu")
 	for action in ["input:0","input:1","tees:0","tees:1","sound","remote","parsec"]:

@@ -50,15 +50,54 @@ func run() -> void:
 		for sample in range(91):
 			var angle: float=lerpf(-2.25,2.25,float(sample)/90.0)
 			game._pose_swing(angle)
-			var shoe: Node3D=game.golfer.get_node("Shoe-1")
-			var contact: Vector3=shoe.to_global(Vector3(0,-0.075,0.10))
+			var skeleton: Skeleton3D=game.golfer.skeleton
+			var shoe_pose:=skeleton.get_bone_global_pose(skeleton.find_bone("Shoe-1"))
+			var contact: Vector3=skeleton.to_global(shoe_pose*Vector3(0,-0.075,0.10))
 			check(absf(contact.y-game.course.height_at(contact.x,contact.z))<0.025,"lead foot stays planted through swing")
 			for limb in game.swing_parts:
 				check(limb.global_transform.is_finite(),"swing transform remains finite")
 			check(absf(game.swing_parts[6].mesh.height-1.16)<0.001,"shaft length preserved")
-			for arm in range(2):
-				check(game.swing_parts[arm*3].mesh.height<0.45 and game.swing_parts[arm*3+1].mesh.height<0.43,"anatomical arm reach preserved")
+			for side in [-1,1]:
+				var shoulder:=skeleton.get_bone_global_pose(skeleton.find_bone("Upper%d"%side)).origin
+				var elbow:=skeleton.get_bone_global_pose(skeleton.find_bone("Fore%d"%side)).origin
+				var wrist:=skeleton.get_bone_global_pose(skeleton.find_bone("Hand%d"%side)).origin
+				var upper:=shoulder.distance_to(elbow)
+				var forearm:=elbow.distance_to(wrist)
+				check(upper>0.40 and upper<0.45 and forearm>0.37 and forearm<0.43,"skinned arm stays within its anatomical reach")
 		game._pose_swing(0)
-		check(game.swing_parts[7].global_position.distance_to(game.ball_pos)<0.001,"impact stays on ball for every heading")
+		check(game.swing_parts[7].global_position.distance_to(game.ball.global_position)<0.001,"impact stays on ball for every heading")
+	for club in [0,7,13]:
+		game.select_club(club)
+		var clubhead: MeshInstance3D=game.golfer.clubheads[game.golfer.club_family(club)]
+		var face_position: Vector3=clubhead.to_global(Vector3(clubhead.get_aabb().position.x,0,0))
+		check(clubhead.visible and absf(face_position.distance_to(game.ball.global_position)-game.ball.mesh.radius)<0.001,"selected clubface meets the back of the ball")
+	var peg: MeshInstance3D=game.course.get_node("TeePeg")
+	var peg_top: float=peg.global_position.y+peg.mesh.height*0.5
+	check(absf(game.ball.position.y-game.ball.mesh.radius-peg_top)<0.001,"opening ball sits on the tee peg")
+	var green: Vector3=game.course.ground_point(game.course.pin.x,game.course.pin.z+5,game.BALL_GROUND_CLEARANCE)
+	game.players[0].pos=green; game._prepare_turn()
+	check(game.ball_pos==green and absf(game.ball.position.y-game.ball.mesh.radius-game.course.height_at(green.x,green.z))<0.001,"putting ball sits on the grass and retains its simulation position")
+	var at_address: Vector3=game.swing_parts[7].global_position
+	game._animate_stroke(0.55)
+	var putt_travel: float=at_address.distance_to(game.swing_parts[7].global_position)
+	check(putt_travel>0.12 and putt_travel<0.45 and absf(game.golfer.get_node("Pelvis").rotation.y)<0.001,"putter travels in a short shoulder stroke over quiet hips")
+	game.select_club(11); game.set_shot_style(2)
+	game._animate_stroke(0.55)
+	var chip_travel: float=at_address.distance_to(game.swing_parts[7].global_position)
+	game.select_club(0); game._animate_stroke(0.55)
+	check(chip_travel>putt_travel and chip_travel<at_address.distance_to(game.swing_parts[7].global_position),"chip is a partial wedge swing, shorter than the driver")
+	game._animate_stroke(0.76)
+	check(game.golfer.get_node("Pelvis").rotation.y>0 and game.golfer.torso.rotation.y<0,"hips lead the shoulders in transition")
+	game._animate_stroke(game.IMPACT_TIME)
+	check(game.swing_parts[7].global_position.distance_to(game.ball.global_position)<0.001 and game.golfer.get_node("Pelvis").rotation.y>0.35,"delivered clubface meets the ball with an open pelvis")
+	for identity in [0,4,7]:
+		game.players[0].golfer=identity; game._build_golfer(); game._align_golfer()
+		for tick in range(54,91):
+			game._animate_stroke(tick/60.0)
+			var center: Vector3=game.golfer.to_local(game.golfer.torso.get_node("HeadPivot").global_position)
+			for side in [0,1]:
+				var elbow: Vector3=game.golfer.to_local(game.swing_parts[side*3+1].global_position)
+				var hand: Vector3=game.golfer.to_local(game.swing_parts[side*3+2].global_position)
+				check(center.distance_to(Geometry3D.get_closest_point_to_segment(center,elbow,hand))>0.195,"follow-through forearms clear the head")
 	print("COURSE_SURFACE_TESTS: %d checks, %d failures; max boundary jump %.5f m"%[checks,failures,max_jump])
 	game.free(); quit(1 if failures else 0)

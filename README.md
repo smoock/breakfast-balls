@@ -8,7 +8,7 @@ Download the [Mac and Windows playtest builds](https://github.com/smoock/breakfa
 
 ## Play
 
-Open `project.godot` in Godot and press **F6** with the main scene open, or **F5** to run the project. Choose 1–4 players, each golfer, Stroke Play or Skins, and a 3-, 9-, or 18-hole round. Three-hole rounds draw three distinct random holes in random order. Nine-hole rounds offer Front 9 (1–9) or Back 9 (10–18). All eight golfers have identical gameplay stats.
+Open `project.godot` in Godot and press **F6** with the main scene open, or **F5** to run the project. Choose 1–4 players, each golfer, Stroke Play or Skins, and a 3-, 9-, or 18-hole round. Three-hole rounds draw three distinct random holes in random order. Nine-hole rounds offer Front 9 (1–9) or Back 9 (10–18). All eight golfers have distinct gameplay stats, shown as five segmented gold bars when choosing a player.
 
 The clubhouse **Settings** menu contains tees, swing-input guidance, sound, Parsec remote play and guest timing. Close it with Done or Escape; closing the Parsec card returns to Settings. Practice stays directly accessible on the home screen.
 
@@ -25,6 +25,39 @@ Parsec requires no game SDK, App ID, submission fee, or game server. It streams 
 - Enter continues after a shot or advances from a completed-hole scorecard.
 - On greens, the gold arrow shows the local downhill direction. Adjust aim and power for the break.
 
+## Golfer abilities
+
+Choose a play style with five ratings, each from 1–10 (higher is better). Every golfer has 30 points, with different strengths; the totals are a starting balance constraint, not proof that every build is equally strong. Ernie is the neutral all-rounder. The clubhouse and online-room selector show the same profiles used by gameplay.
+
+| Stat | Effect |
+| --- | --- |
+| Power | Full-shot carry across the bag; largest effect on woods/hybrid, half as much on irons, a quarter as much on wedges. |
+| Accuracy | Less face deviation on full airborne swings, including full wedges. |
+| Touch | Less face deviation on chip and pitch shots. |
+| Putting | Less face deviation when using the putter. Aim, pace and reading the break still matter. |
+| Composure | Limits the extra contact-meter speed on birdie-or-better putts, carryover skins, and the final Pin Challenge shot. |
+
+| Golfer | Power | Accuracy | Touch | Putting | Composure |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ernie Eggs | 6 | 6 | 6 | 6 | 6 |
+| Thotty Scheffler | 5 | 8 | 7 | 6 | 4 |
+| Rory Whacklroy | 10 | 5 | 4 | 5 | 6 |
+| Ballin Morikowa | 5 | 10 | 6 | 4 | 5 |
+| Jon Rahmlette | 7 | 5 | 9 | 4 | 5 |
+| Bready Couples | 4 | 6 | 7 | 9 | 4 |
+| Justin Thyme | 5 | 6 | 4 | 5 | 10 |
+| Bubba Waffles | 9 | 4 | 8 | 5 | 4 |
+
+Power uses rating 6 as the stock carry baseline: each point changes woods/hybrid by 2.5%, irons by 1.25%, and full wedges by 0.625%. Pitch, chip and putter distance scales stay unchanged. The recommended club, aiming marker and live distance estimates all use the selected golfer's adjusted range. For example, Rory's full driver is 310 yd and 7-iron 185 yd; Bready's are 268 yd and 172 yd.
+
+Accuracy, Touch and Putting multiply face deviation by `1 - (rating - 6) × 0.08`. The green contact zone widens with forgiveness. These ratings add no random spread, change no swing-path input, and never erase aim, slope, wind or overswing mistakes. Perfect contact remains perfect for every golfer. Mouse and keyboard share the same calculation.
+
+Pressure is announced before swinging. Its speed multiplier is `1 + (10 - Composure) × 0.025`, combined with the existing lie multiplier. It does not accelerate power charging. A birdie-or-better putt requires the putter, a green lie and at least one completed stroke; carryover skins require a pot of 2 or more. Practice is pressure-free and uses Player 1's selected golfer. Guest latency correction includes the pressure-adjusted meter speed.
+
+Profiles live in `game/golfer_profiles.json`. Native exports include that file; the web build embeds the same data in the online lobby. Existing stored records are retained. These are initial gameplay tunings for playtesting, not real golfer measurements.
+
+Verification: `tests/golfer_stats_tests.gd` checks actual carry/roll, specialty forgiveness, club recommendations, pressure conditions, input parity, deterministic retries, practice and online snapshot restoration. `tests/golfer_stats_visual_qa.gd` clicks through all eight selections, names, a keyboard shot and the next player's turn; captures are saved to `/tmp/breakfast-stats-*.png`. The exported-browser journey is `node tests/golfer_stats_journey.mjs` with `WEB_URL` set to the local preview.
+
 ## Touch, practice, and tee options
 
 Choose **Keyboard** or **Mouse & Trackpad** in **Settings** or Help. This remembers the guidance in `user://preferences.cfg`; both swing inputs remain available. Mouse/trackpad swings must begin near the top of the gold swing pad with the click held through the drag. Space still builds power continuously and releases against the face meter. All existing timing, rough/sand contact speed, shot shaping, and overswing penalties remain.
@@ -37,9 +70,13 @@ Putter range, live estimated roll, travel and cup distance use feet. The full-st
 
 Choose tees in **Settings**. **Championship** preserves the existing course. **Club tees** move four par-4 starts forward along their current routing: hole 3 is 285 yards (was 350), hole 5 is 420 (495), hole 7 is 395 (450), and hole 14 is 375 (440). Other holes, hazards and greens retain their layout. Tee turf, markers, furniture, lies and the yardage book use the selected tee position. Listed yardages remain longitudinal routing baselines. Pin Challenge always uses championship tees.
 
+The leaderboard is a shared club record book across browsers, native clients, and online rooms. Championship and Club tees have separate records. New eligible records sync to permanent server storage; offline clients retain pending submissions and retry, while the leaderboard labels cached results. Existing browser-only personal history is retained locally rather than automatically imported. Player names accept **1–5 letters**. See [LEADERBOARD.md](LEADERBOARD.md) for storage, validation, and test details.
+
+Scorecards show selected-tee yardage and par totals plus fixed hole handicap (stroke index) values. The 1–18 indexes in `Data.HOLE_HANDICAPS` are authored for fictional Magnolia Pines, shared by both tee sets, and retain their full-course values in shorter rounds. They are display-only; Stroke Play and Skins still use gross scores. Birdies use one circle, eagle or better two circles, bogeys one square, and double bogey or worse two squares; par is unmarked. See [golf scorecard markings](https://golf.com/instruction/golf-scoring-basics-pars-birdies-bogeys/) and [USGA stroke index guidance](https://www.usga.org/content/usga/home-page/handicapping/roh/Content/rules/Appendix%20E%20Stroke%20Index%20Allocation.htm). Pin Challenge also lists yardage and hole handicap.
+
 The existing record book stays the championship book. Club tees have separate scores, longest drives and ace counts, stored alongside it under `club_tees` in `user://leaderboard.json`. The leaderboard offers tabs for both books. A tee choice is captured at the start of the round.
 
-Verification: `tests/feedback_tests.gd` covers saved guidance, both swing inputs, repeatable physical practice shots, safe state changes, tee geometry, Breakfast Balls from alternate tees, record persistence/isolation, and chip/pitch carry, height and rollout. `tests/feedback_visual_qa.gd` uses viewport keyboard and button events through the practice and normal-round journeys and captures screenshots to `/private/tmp/breakfast-feedback-*.png`. Run either with Godot `--path . --script res://tests/<name>.gd`; use `--headless` for the first. Human playtesting still decides whether the short-game feel is right.
+Verification: `tests/feedback_tests.gd` covers saved guidance, both swing inputs, repeatable physical practice shots, safe state changes, tee geometry, Breakfast Balls from alternate tees, record persistence/isolation, and chip/pitch carry, height and rollout. `tests/feedback_visual_qa.gd` uses viewport keyboard and button events through the practice and normal-round journeys and captures screenshots to `/tmp/breakfast-feedback-*.png`. Run either with Godot `--path . --script res://tests/<name>.gd`; use `--headless` for the first. Human playtesting still decides whether the short-game feel is right.
 
 ## Breakfast Ball and Pin Challenge
 
@@ -47,7 +84,15 @@ In Stroke Play and Skins, each golfer may retry their first tee shot of the roun
 
 Choose **Pin Challenge** in the clubhouse for the closest-to-pin Diner Special. One to four golfers play holes **6, 12, and 16**, with one tee shot each per hole and the same wind for everyone. There are no mulligans or follow-up putts. A hole-out earns 100 points. Otherwise, finish on the green to earn `max(0, 100 - ceil(distance in feet))`, capped at 99; distance is measured at rest to the nearest tenth of a foot. Missed greens, water, and OB earn zero. The scorecard shows distance and points for each attempt. Highest total out of 300 wins; tied leaders share the win. Solo play shows your total, and **Another Serving** starts a fresh challenge with the same players. Challenge results do not affect the normal golf record book.
 
-Run feature checks with `godot --headless --path . --script res://tests/breakfast_challenge_tests.gd`. They cover opening-shot decisions, penalties, record handling, replay return, and a full four-player challenge using ball physics. For rendered menu/result/scorecard checks, run `godot --path . --script res://tests/feature_visual_qa.gd`; screenshots are written to `/private/tmp/breakfast-*.png`. These checks supplement human playtesting of swing feel.
+Run feature checks with `godot --headless --path . --script res://tests/breakfast_challenge_tests.gd`. They cover opening-shot decisions, penalties, record handling, replay return, and a full four-player challenge using ball physics. For rendered menu/result/scorecard checks, run `godot --path . --script res://tests/feature_visual_qa.gd`; screenshots are written to `/tmp/breakfast-*.png`. These checks supplement human playtesting of swing feel.
+
+## Player feedback
+
+Choose **Send feedback** from the clubhouse, pause menu, or online play. Reports are saved for creator review, with offline retry and status updates on the submitting device. The owner can review from a phone, approve an exact change brief, receive push notifications, and follow tested changes to a browser release. See [FEEDBACK.md](FEEDBACK.md) for owner setup, release controls, and the local worker.
+
+## Optional support
+
+The clubhouse home screen and completed-round results offer a small, optional **Donate** button. It opens Stripe-hosted checkout in a separate browser tab and leaves the scorecard in place. The browser edition accepts real one-time contributions through the Breakfast Balls Stripe account, with $5 suggested and an editable amount. See [DONATIONS.md](DONATIONS.md) for sandbox testing and operations.
 
 ## Rules and physics
 
@@ -77,11 +122,18 @@ The chart does not specify a 4-hybrid or the three specialty wedges. The 4H uses
 
 Revision 7 uses the 18 diagram images and yardages in [Today's Golfer's Augusta National course guide](https://www.todays-golfer.com/news-and-events/majors/the-masters/augusta-national-hole-by-hole-course-guide/). Each hole now has separate routing and width profiles, individual bunker groups, water features and elliptical green proportions. The game preserves its fictional hole names. See `game/layouts.gd` for editable values. Diagram interpretation is approximate: elevations remain stylized, distances are longitudinal baselines rather than surveyed centerline lengths, greens do not reproduce every contour, hazards use ellipse unions, and holes are loaded individually rather than arranged geographically on one estate. This is not an exact Augusta replica.
 
-Eight generated cartoon portraits are in `game/assets/portraits/golfer-0.png` through `golfer-7.png`. They appear in the home screen and player HUD. They also served as visual references for the higher-detail procedural models in `game/character.gd`: facial geometry, eyes, brows, ears, noses, hair/beards, distinct builds, caps, collars and buttons. The models are genuinely 3D but simpler than the portrait renders; the portrait images are not automatically converted into meshes or pasted onto billboard characters. All portraits were created with the built-in image-generation tool; full prompts are retained at `references/portrait-prompts.md` in the development workspace.
+The eight original illustrated portraits appear in the clubhouse and HUD and supply the face atlas for the playable roster. Their generation prompts are in `references/portrait-prompts.md`. The golfers share a skinned Blender model with tailored polos, articulated hands, weighted shoulders and knees, and club-specific heads. The same swing controls drive both the model and club contact. The editable golfer, trees, groundcover and clubhouse are in `game/assets/source_blender/`. Godot loads the portable exports from `game/assets/models/`.
 
-Magnolia Pines is an original, stylized course inspired by Augusta's pine corridors, azaleas, rolling terrain, strategic water and dramatic greens. It is not a surveyed replica, and has no affiliation with Augusta National, the Masters or Golden Tee. Geometry and golfer models are editable procedural Godot code; no Blender asset pipeline is required for this first build.
+Magnolia Pines draws on Augusta’s pine corridors, azaleas, rolling terrain and greens. It is a fictional course unaffiliated with Augusta National, the Masters or Golden Tee. The playable woods include white pines, mature pines, oaks and birches. Their trunks determine ball deflections, fern placement and the ground shading under each canopy. The shot wind moves the leaves and pin flag. Distant trees share an atlas baked from those same models. The cloud panorama and turf grain use [CC0 photography from Poly Haven](https://polyhaven.com/license).
 
 ## Development and verification
+
+The visual check drives and putts using keyboard input. With a display attached, it captures the golfer, forest and green and records frame times at fixed camera positions.
+
+```sh
+godot --path . --disable-vsync --resolution 1280x800 --audio-driver Dummy \
+  --script res://tests/woodland_visual_qa.gd -- --output=/tmp/breakfast-woodland
+```
 
 ### Continuous-surface visual revision
 
@@ -89,7 +141,7 @@ The course now uses one continuous, smoothly shaded terrain mesh for turf, green
 
 Blender-authored shirt, pelvis and shoes replace the golfer's blockier body forms. The procedural swing now articulates hips, weight transfer, knees, a planted lead foot, trailing heel, constrained arms and target-facing follow-through. The buckle moves with the pelvis. Club length and the existing 0.85-second impact timing are preserved. This remains an expressive cartoon golfer, not a photorealistic or motion-captured character. Corrected Blender tree origins and branch transforms remove detached branches.
 
-Repeatable review: `godot --path . --script tests/course_visual_audit.gd -- --output=/private/tmp/breakfast-audit`, then `python3 tools/audit_contact_sheets.py /private/tmp/breakfast-audit` (Pillow required). It captures all 18 holes, all 44 bunkers from overhead and low angles, water, player views, and a simulated swing sequence. `--holes=13,16` or `--motion-only` narrows a rerun. Retained results are in `screenshots/course-review/`. Run `tests/course_surface_tests.gd` headlessly for surface continuity, creek connectivity, every-hole tee shots, limb reach, foot contact and impact alignment. `tests/course_performance.gd` measures three fixed hardware-rendered views after warmup; headless simulation tests are not graphics benchmarks.
+Repeatable review: `godot --path . --script tests/course_visual_audit.gd -- --output=/tmp/breakfast-audit`, then `python3 tools/audit_contact_sheets.py /tmp/breakfast-audit` (Pillow required). It captures all 18 holes, all 44 bunkers from overhead and low angles, water, player views, and a simulated swing sequence. `--holes=13,16` or `--motion-only` narrows a rerun. Retained results are in `screenshots/course-review/`. Run `tests/course_surface_tests.gd` headlessly for surface continuity, creek connectivity, every-hole tee shots, limb reach, foot contact and impact alignment. `tests/course_performance.gd` measures three fixed hardware-rendered views after warmup; headless simulation tests are not graphics benchmarks.
 
 ### Swing and feedback revision 4
 
@@ -103,10 +155,10 @@ The revision adds branched, multi-crown trees; subtle procedural turf shading; c
 
 Visual v2 replaces the course's identical sphere-crown vegetation with two Blender-authored, color-separated tree families, batched through Godot `MultiMesh` instances. Editable generation source is retained in `tools/build_visual_v2_assets.py` and `game/assets/source_blender/visual_v2_trees.blend`; portable GLB exports live in `game/assets/models/`. The golfer now has a tapered torso, pelvis, neck, shoulder caps and knee forms while retaining the code-driven swing and impact timing. Compound ponds are rendered as one seam-free surface over the existing gameplay ellipses, with a damp bank, depth color, Fresnel response and subtle moving normals. Bunkers use recessed geometry, darker lips, multiscale sand grain and curved rake marks. A fixed Hole 13 Apple M1 Compatibility-renderer spot check measured 52 FPS, 924 draw calls and 2.69 million visible triangles; this is a representative visual-quality check, not a hardware-wide benchmark.
 
-The broadcast presentation pass adds the original 26.7-second looping cue **Magnolia Morning**, generated from the retained source in `tools/generate_magnolia_morning.py`. It uses soft electric-piano, string, bass and brush textures and does not reproduce any broadcast theme. Starting a round now collects one five-letter local tag per player. `user://leaderboard.json` retains the longest valid first-shot drive, best front nine, best back nine, full-course total and the most recent player tags without an account or network connection. Hole-in-ones, eagles, long hole-outs, long putts, exceptional approaches and record drives can trigger a skippable slow-motion replay using the actual sampled ball path, a moving cinematic camera, gold afterimages and broadcast framing. Repeatable `--qa-name`, `--qa-board` and `--qa-replay` scenes cover the new presentation states.
+The broadcast presentation pass adds the original 26.7-second looping cue **Magnolia Morning**, generated from the retained source in `tools/generate_magnolia_morning.py`. It uses soft electric-piano, string, bass and brush textures and does not reproduce any broadcast theme. Starting a round collects a 1–5-letter name per player. `user://leaderboard.json` retains local personal-best history and recent names; the displayed record book now loads shared records from the server. Hole-in-ones, eagles, long hole-outs, long putts, exceptional approaches and record drives can trigger a skippable slow-motion replay using the actual sampled ball path, a moving cinematic camera, gold afterimages and broadcast framing. Repeatable `--qa-name`, `--qa-board` and `--qa-replay` scenes cover the new presentation states.
 
 Main scene: `game/main.tscn`. Gameplay and input: `game/main.gd`. Shared course geometry/terrain: `game/course.gd`. Roster, club and hole data: `game/data.gd`. Interface: `game/hud.gd`.
 
-Run automated checks with `godot --headless --path . --script res://tests/golf_tests.gd`. These cover input events, settling shots, a real short putt, penalties, player separation, Skins carryovers, pause, and 18-hole scoring progression. Full-round scoring tests inject hole scores; they are not a claim that every hole has been manually played. Visual QA: `godot --path . -- --qa --qa-play --qa-exit` saves a screenshot in `/private/tmp/breakfast-balls-qa.png`. Use `--qa-calibration` for remote timing or `--qa-parsec` for the Parsec setup card.
+Run automated checks with `godot --headless --path . --script res://tests/golf_tests.gd`. These cover input events, settling shots, a real short putt, penalties, player separation, Skins carryovers, pause, and 18-hole scoring progression. Full-round scoring tests inject hole scores; they are not a claim that every hole has been manually played. Visual QA: `godot --path . -- --qa --qa-play --qa-exit` saves a screenshot in `/tmp/breakfast-balls-qa.png`. Use `--qa-calibration` for remote timing or `--qa-parsec` for the Parsec setup card.
 
 This first version does not include saved rounds, gamepad support, authored character animations, or tournament-accurate rules. Playtesting should guide the next pass on swing feel, difficulty, camera and art.

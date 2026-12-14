@@ -4,6 +4,9 @@
   const $ = (id) => document.getElementById(id);
   const storageKey = 'breakfast-balls-online-v1';
   const golfers = ['Ernie Eggs', 'Thotty Scheffler', 'Rory Whacklroy', 'Ballin Morikowa', 'Jon Rahmlette', 'Bready Couples', 'Justin Thyme', 'Bubba Waffles'];
+  const golferProfiles = JSON.parse($('golfer-profiles')?.textContent || '[]');
+  const statNames = ['Power', 'Accuracy', 'Touch', 'Putting', 'Composure'];
+  const statHints = ['Full-shot carry', 'Full-swing forgiveness', 'Chip & pitch forgiveness', 'Putt forgiveness', 'Steadier pressure timing'];
   const modes = ['Stroke play', 'Skins', 'Pin Challenge'];
   let credentials = null;
   let room = null;
@@ -51,14 +54,9 @@
     $('online-resume-room').hidden = !(credentials && stopped);
     $('online-reset').hidden = !(credentials && stopped);
     $('online-bar').hidden = !playing;
-    document.documentElement.dataset.online = String(playing);
-    if (window.BreakfastLaunch?.state === 'playing') {
-      $('footer-hint').textContent = playing
-        ? 'Play your own shots · Keep this tab open during your shot · Shift + Tab for page controls'
-        : 'Click the game to play · H for help · Esc to pause · Shift + Tab for page controls';
-      $('canvas-instructions').textContent = playing
-        ? 'On your turn, use the arrow keys to aim, Q and E to change clubs, and hold Space then release to swing. Enter continues after your shot. The scorecard appears when all golfers finish a hole. Shift plus Tab leaves the game and moves to the page controls.'
-        : 'Use the arrow keys to aim, Q and E to change clubs, and hold Space then release to swing. Tab opens the scorecard. Escape pauses. Shift plus Tab leaves the game and moves to the page controls.';
+    if (document.documentElement.dataset.online !== String(playing)) {
+      document.documentElement.dataset.online = String(playing);
+      if (window.BreakfastLaunch?.state === 'playing') window.BreakfastLaunch.updateControls();
     }
     $('online-create').disabled = busy;
     $('online-join').disabled = busy;
@@ -88,8 +86,10 @@
     if (!connected && failures > 4) status = 'Connection interrupted · retrying';
     $('online-bar-status').textContent = status;
     const shotAge = room.shotStartedAt ? Date.now() - (typeof room.shotStartedAt === 'number' ? room.shotStartedAt : Date.parse(room.shotStartedAt)) : 0;
-    $('online-recover').hidden = !(playing && connected && room.shotStartedAt && shotAge >= 60000);
-    $('online-recover').disabled = actionQueue.length > 0;
+    for (const button of [$('online-recover'), $('online-room-recover')]) {
+      button.hidden = !(playing && connected && room.shotStartedAt && shotAge >= 60000);
+      button.disabled = actionQueue.length > 0;
+    }
     $('online-recovery-note').hidden = !(playing && room.shotStartedAt);
   }
 
@@ -295,6 +295,31 @@
     $('online-nine-label').hidden = pin || $('online-holes').value !== '9';
   }
 
+  function renderGolferStats() {
+    const profile = golferProfiles[Number($('online-golfer').value)];
+    const panel = $('online-golfer-stats');
+    panel.replaceChildren();
+    if (!profile) return;
+    const heading = document.createElement('strong');
+    heading.textContent = profile.archetype;
+    const note = document.createElement('p');
+    note.textContent = profile.notes.join(' ');
+    panel.append(heading, note);
+    profile.ratings.forEach((rating, index) => {
+      const row = document.createElement('div'); row.className = 'golfer-stat';
+      const label = document.createElement('span'); label.textContent = statNames[index];
+      const bar = document.createElement('span'); bar.className = 'golfer-stat-bar';
+      bar.setAttribute('role', 'meter'); bar.setAttribute('aria-label', `${statNames[index]}: ${statHints[index]}`);
+      bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '10'); bar.setAttribute('aria-valuenow', String(rating));
+      const fill = document.createElement('span'); fill.style.width = `${rating * 10}%`; bar.append(fill);
+      const value = document.createElement('span'); value.textContent = `${rating}/10`;
+      const hint = document.createElement('small'); hint.textContent = statHints[index];
+      row.append(label, bar, value, hint); panel.append(row);
+    });
+    const legend = document.createElement('small');
+    legend.textContent = 'Higher is better · Equal totals, different strengths'; panel.append(legend);
+  }
+
   $('play-online').addEventListener('click', openDialog);
   $('online-close').addEventListener('click', () => $('online-dialog').close());
   $('online-dialog').addEventListener('close', () => {
@@ -308,6 +333,7 @@
   $('online-code').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); enterRoom('join'); } });
   $('online-mode').addEventListener('change', updateOptions);
   $('online-holes').addEventListener('change', updateOptions);
+  $('online-golfer').addEventListener('change', renderGolferStats);
   $('online-start').addEventListener('click', startRound);
   $('online-copy').addEventListener('click', copyInvite);
   $('online-bar-invite').addEventListener('click', copyInvite);
@@ -316,7 +342,9 @@
   $('online-leave').addEventListener('click', leaveRoom);
   $('online-lobby-leave').addEventListener('click', leaveRoom);
   $('online-reset').addEventListener('click', leaveRoom);
-  $('online-recover').addEventListener('click', () => enqueue('recover'));
+  for (const button of [$('online-recover'), $('online-room-recover')]) {
+    button.addEventListener('click', () => enqueue('recover'));
+  }
   $('online-resume-room').addEventListener('click', () => {
     stopped = false; connected = false; failures = 0; message('Reconnecting to your room…'); saveCredentials(); render(); schedule(0);
   });
@@ -339,5 +367,6 @@
     }
   } catch { /* A fresh room remains available when browser storage is disabled. */ }
   if (inviteCode && stopped) setTimeout(openDialog, 0);
+  renderGolferStats();
   render();
 })();

@@ -74,6 +74,30 @@ func same_value(a,b) -> bool:
 		return true
 	return a==b
 
+func check_short_strokes() -> void:
+	for selected_club in [11,13]:
+		var full_travel:=0.0
+		for committed_power in [1.0,0.2]:
+			var pin: Vector3=host.course.pin
+			host.players[0].pos=host.course.ground_point(pin.x,pin.z+6.0,host.BALL_GROUND_CLEARANCE)
+			host._prepare_turn(); host.select_club(selected_club)
+			if selected_club==11: host.set_shot_style(2)
+			var address: Vector3=host.swing_parts[7].global_position
+			var lead_foot: Vector3=host.golfer.get_node("Shoe-1").global_position
+			host.shoot(committed_power); commit(host,guest,host_messages)
+			host._physics_process(0.0)
+			check(lead_foot.distance_to(host.golfer.get_node("Shoe-1").global_position)<0.0001,"committing power preserves the setup stance")
+			host._physics_process(0.55); guest._physics_process(0.55)
+			var tip: Vector3=host.swing_parts[7].global_position
+			var travel:=address.distance_to(tip)
+			var extent: float=host.stroke_extent
+			check(tip.distance_to(guest.swing_parts[7].global_position)<0.001 and is_equal_approx(extent,guest.stroke_extent),"sender and spectator match the committed backswing")
+			if committed_power==1.0: full_travel=travel
+			else: check(travel<full_travel*0.8,"20 percent chip and putt use a shorter backswing")
+			for frame in range(58):
+				host._physics_process(1.0/60); guest._physics_process(1.0/60)
+			check(is_equal_approx(extent,host.stroke_extent) and is_equal_approx(extent,guest.stroke_extent),"stroke size stays fixed after impact as the ball slows")
+
 func run() -> void:
 	host=build_game(); guest=build_game()
 	host.online.outbound.connect(func(payload: String): host_messages.append(JSON.parse_string(payload)))
@@ -166,6 +190,7 @@ func run() -> void:
 	check(same_round() and host.state=="aim" and host.round_position==1 and host.can_control_turn(),"next tee resets hole and transfers control to first golfer")
 	host._begin_replay("TEST")
 	check(host.state=="aim","online replay cannot mutate canonical ball position")
+	check_short_strokes()
 	host.online.receive(wire({"type":"leave"})); guest.online.receive(wire({"type":"leave"}))
 	check(not host.online.active and host.records_enabled and host.state=="menu" and not guest.online.active,"leave restores local records and clubhouse")
 	host.start_practice(); host.shoot(0.3)

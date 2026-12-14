@@ -10,6 +10,11 @@ const artifactPath = name => fileURLToPath(new URL(name, output));
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome', headless: process.env.HEADED !== '1' });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+// Local checks still require both real popups and the exact URL, without contacting Stripe.
+if (['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseURL).hostname)) {
+  await page.context().route('https://donate.stripe.com/**', route =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Local checkout fixture</title>' }));
+}
 const errors = [];
 const checks = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -56,6 +61,14 @@ try {
   await page.goto(baseURL);
   await page.screenshot({ path: artifactPath('web-launcher.png'), fullPage: true });
   await launch();
+  await waitFor(() => window.__breakfastBallsState?.donate_visible, 'donation available in clubhouse');
+  const homeCheckoutPromise = page.waitForEvent('popup');
+  await clickGame(380, 773);
+  const homeCheckout = await homeCheckoutPromise;
+  await homeCheckout.waitForURL('https://donate.stripe.com/3cI00i4Tp9umac5fI32VG00');
+  await homeCheckout.close();
+  await page.bringToFront();
+  await state('menu', 'home Donate opens checkout and preserves the clubhouse');
   const gl = await page.evaluate(() => {
     const gl = document.getElementById('canvas').getContext('webgl2');
     const ext = gl?.getExtension('WEBGL_debug_renderer_info');
@@ -68,6 +81,7 @@ try {
   // Preferences exercise actual IndexedDB persistence across a page reload.
   await clickGame(370, 670);
   await waitFor(() => window.__breakfastBallsState?.settings_open, 'open browser settings');
+  await waitFor(() => window.__breakfastBallsState?.donate_visible === false, 'settings hides home donation');
   await clickGame(755, 238);
   await waitFor(() => window.__breakfastBallsState?.input_style === 1, 'save mouse guidance');
   await clickGame(840, 670);
@@ -80,8 +94,15 @@ try {
   // Repeatable short-game scenes reached through the visible clubhouse button.
   await clickGame(232, 726);
   await state('aim', 'practice entered through the menu');
+  assert.equal((await snapshot()).donate_visible, false, 'donation hidden in practice');
   assert.equal((await snapshot()).practice_station, 0);
   assert.equal((await snapshot()).club, 13);
+  await clickGame(1140, 275);
+  await waitFor(() => window.__breakfastBallsState?.book_open && window.__breakfastBallsState?.green_detail, 'click opens the large putting plan');
+  await key('Space');
+  assert.equal((await snapshot()).strokes, 0, 'consulting the book keeps the ball at its lie');
+  await key('Escape');
+  await waitFor(() => !window.__breakfastBallsState?.book_open && window.__breakfastBallsState?.state === 'aim', 'Escape returns to the same shot');
   const origin = (await snapshot()).ball;
   await swing(550);
   assert.notDeepEqual((await snapshot()).ball, origin, 'ball moved physically');
@@ -160,10 +181,25 @@ try {
     assert.equal((await snapshot()).player_index, 1);
     await swing(650);
     await key('Enter'); await state('scorecard', `pin ${hole + 1} scorecard`);
+    assert.equal((await snapshot()).donate_visible, false, 'donation hidden between holes');
     await key('Enter');
     await state(hole === 2 ? 'finished' : 'aim', hole === 2 ? 'finish complete Pin Challenge' : 'next pin');
   }
   await page.screenshot({ path: artifactPath('web-challenge-finished.png') });
+  await waitFor(() => window.__breakfastBallsState?.donate_visible, 'donation available on final results');
+  const scoresBeforeCheckout = (await snapshot()).player_scores;
+  const checkoutPromise = page.waitForEvent('popup');
+  await clickGame(1082, 695);
+  const checkout = await checkoutPromise;
+  await checkout.waitForURL('https://donate.stripe.com/3cI00i4Tp9umac5fI32VG00');
+  checks.push('Donate opens the configured Stripe URL in a separate tab (no payment submitted)');
+  await checkout.close();
+  await page.bringToFront();
+  await state('finished', 'closing checkout preserves final results');
+  assert.deepEqual((await snapshot()).player_scores, scoresBeforeCheckout);
+  await clickGame(988, 615);
+  await state('menu', 'skip donation and return to clubhouse');
+  await waitFor(() => window.__breakfastBallsState?.donate_visible, 'donation returns to clubhouse footer');
   const last = await snapshot();
   assert.equal(errors.length, 0, `browser errors: ${errors.join('\n')}`);
   await writeFile(new URL('web-report.json', output), JSON.stringify({ url: baseURL, checks, renderer: gl, last, errors }, null, 2));

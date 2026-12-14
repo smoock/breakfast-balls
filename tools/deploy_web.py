@@ -17,9 +17,15 @@ def main():
     parser.add_argument("--scope", default="smoocks-projects")
     parser.add_argument("--vercel", help="Path to a current Vercel CLI executable")
     parser.add_argument("--prepare-only", action="store_true", help="Validate and stage files without calling Vercel")
+    parser.add_argument("--root", help="Source checkout to stage")
+    parser.add_argument("--preview", action="store_true", help="Publish a preview without changing the live game")
+    parser.add_argument("--staged-production", action="store_true", help="Create a production candidate without assigning the live domain")
     args = parser.parse_args()
-    source = ROOT / "builds/web"
-    target = ROOT / "builds/vercel"
+    root = Path(args.root).resolve() if args.root else ROOT
+    if args.preview and args.staged_production:
+        raise SystemExit("Choose preview or staged production, not both.")
+    source = root / "builds/web"
+    target = root / "builds/vercel"
     manifest_file = source / "build-info.json"
     if not manifest_file.is_file():
         raise SystemExit("Build first: python3 tools/build_web.py")
@@ -38,7 +44,7 @@ def main():
             continue
         if path.name in ("public", "api", "server") and path.is_dir():
             continue
-        if path.name not in GENERATED_NAMES | {"vercel.json", "package.json"} or not path.is_file():
+        if path.name not in GENERATED_NAMES | {"vercel.json", "package.json", "package-lock.json"} or not path.is_file():
             raise SystemExit(f"Unexpected deployment file: {path}. Remove it manually or use a fresh builds/vercel directory.")
     for path in target.iterdir():
         if path.is_file() and path.name not in (".gitignore", "skills-lock.json"):
@@ -50,16 +56,16 @@ def main():
         folder.mkdir()
     for name in names:
         shutil.copy2(source / name, target / "public" / name)
-    shutil.copy2(ROOT / "api/room.js", target / "api/room.js")
-    for path in (ROOT / "server").glob("*.mjs"):
+    for path in (root / "api").glob("*.js"):
+        shutil.copy2(path, target / "api" / path.name)
+    for path in (root / "server").glob("*.mjs"):
         shutil.copy2(path, target / "server" / path.name)
-    for path in (ROOT / "server").glob("*.js"):
+    for path in (root / "server").glob("*.js"):
         shutil.copy2(path, target / "server" / path.name)
-    (target / "package.json").write_text(json.dumps({
-        "name": "breakfast-balls-online", "private": True, "type": "module",
-        "engines": {"node": "22.x"}
-    }, indent=2) + "\n")
-    shutil.copy2(ROOT / "web/vercel.json", target / "vercel.json")
+    # Keep the exact dependency lock; no keys or development credentials are staged.
+    shutil.copy2(root / "package.json", target / "package.json")
+    shutil.copy2(root / "package-lock.json", target / "package-lock.json")
+    shutil.copy2(root / "web/vercel.json", target / "vercel.json")
     (target / ".vercelignore").write_text(".vercel\n.env*\n.gitignore\n.agents\nskills-lock.json\n")
     print(f"Verified {len(names)} build files. Staged in {target}", flush=True)
     if args.prepare_only:
@@ -75,7 +81,14 @@ def main():
     # Current CLI versions download development credentials when linking. This
     # production API receives its secrets from Vercel, never uploaded files.
     (target / ".env.local").unlink(missing_ok=True)
-    subprocess.run([cli, "deploy", "--prod", "--yes", "--scope", args.scope], cwd=target, check=True)
+    command = [cli, "deploy", "--yes", "--scope", args.scope]
+    if not args.preview: command.append("--prod")
+    if args.staged_production: command.append("--skip-domain")
+    result = subprocess.run(command, cwd=target, check=True, text=True, stdout=subprocess.PIPE)
+    print(result.stdout, end="")
+    urls = re.findall(r"https://[A-Za-z0-9.-]+\.vercel\.app", result.stdout)
+    if urls:
+        (root / "builds/last-deployment.json").write_text(json.dumps({"url": urls[-1], "staged": args.staged_production, "preview": args.preview}) + "\n")
 
 
 if __name__ == "__main__":

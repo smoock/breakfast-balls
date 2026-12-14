@@ -14,6 +14,10 @@ window/size/window_width_override=1280
 window/size/window_height_override=800
 window/stretch/mode="viewport"
 window/stretch/aspect="keep"
+window/handheld/orientation=6
+
+[editor]
+import/use_multiple_threads=false
 
 [rendering]
 textures/vram_compression/import_etc2_astc=true

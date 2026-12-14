@@ -12,6 +12,13 @@ These notices describe Godot and its dependencies, not the original
 Breakfast Balls code or game assets. Separately bundled font licenses are
 appended to the website's generated third-party-notices.txt at build time.
 
+Landscape photography from Poly Haven, CC0 (https://polyhaven.com/license):
+Kloofendal 48d Partly Cloudy (Pure Sky), Greg Zaal and Jarod Guest.
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+Grass Ground, Charlotte Baglioni.
+https://polyhaven.com/a/grass_ground
+The game uses a color-graded sky panorama and a filtered turf detail map.
+
 Godot recommends distributing its COPYRIGHT.txt for third-party attribution:
 https://docs.godotengine.org/en/stable/about/complying_with_licenses.html
 

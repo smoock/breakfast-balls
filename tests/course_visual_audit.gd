@@ -2,7 +2,7 @@ extends SceneTree
 
 const Main=preload("res://game/main.gd")
 var game: Node3D
-var output: String="/private/tmp/breakfast-audit"
+var output: String="/tmp/breakfast-audit"
 var metrics: Array=[]
 var motion_only: bool=false
 var selected_holes: Array=[]

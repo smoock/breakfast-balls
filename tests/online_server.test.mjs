@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { RoomService, RoomError, RECOVER_AFTER_MS, ROOM_TTL_SECONDS, publicRoom } from '../server/rooms.mjs';
+import { MemoryLeaderboardStore } from '../server/leaderboard-store.mjs';
+import { LeaderboardService } from '../server/leaderboard.mjs';
 import { MemoryRoomStore } from '../server/memory-store.mjs';
 import { productionStore, RedisRoomStore } from '../server/redis-store.mjs';
 import { roomHTTP } from '../server/http.mjs';
@@ -9,8 +11,8 @@ import { roomHTTP } from '../server/http.mjs';
 const CONFIG = { mode: 0, holes: 3, nine: 0, tees: 0 };
 function fixture() {
   let now = 1_800_000_000_000;
-  const store = new MemoryRoomStore({ now: () => now });
-  const service = new RoomService(store, { now: () => now });
+  const store = new MemoryLeaderboardStore({ now: () => now });
+  const service = new RoomService(store, { now: () => now, records: new LeaderboardService(store) });
   return { service, store, tick: ms => { now += ms; } };
 }
 function snapshot(room, overrides = {}) {
@@ -295,4 +297,19 @@ test('live Redis REST executes Lua CAS and simultaneous shot authorization', { s
   assert.equal(persisted.room.snapshot.state, 'flight');
   assert.equal(persisted.room.snapshot.players[0].strokes, 1);
   assert.equal(JSON.stringify(persisted).includes(host.token), false);
+});
+
+test('accepted online ace reaches the shared book once after keep, including request replay', async () => {
+  const f = await started();
+  const flight = structuredClone(f.room.snapshot); flight.state='flight'; flight.players[0].strokes=1;
+  await act(f,f.host,'shot',flight);
+  const result=structuredClone(f.room.snapshot); result.state='result'; result.players[0].done=true; result.breakfast_offer=true;
+  await act(f,f.host,'settle',result);
+  assert.equal((await f.store.readRecords()).championship.hole_in_ones.value,0);
+  const next=structuredClone(f.room.snapshot); next.state='aim'; next.player_index=1; next.breakfast_offer=false;
+  const request={op:'advance',code:f.host.code,token:f.host.token,revision:f.room.revision,actionId:'keep-ace-online',snapshot:next};
+  await f.service.handle(request);
+  await f.service.handle(request);
+  assert.equal((await f.store.readRecords()).championship.hole_in_ones.value,1);
+  assert.equal((await f.store.get(f.host.code)).recordEvents.length,0);
 });

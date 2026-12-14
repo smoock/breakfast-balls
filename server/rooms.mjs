@@ -1,3 +1,4 @@
+import { roomRecordEvents } from './leaderboard.mjs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const ROOM_TTL_SECONDS = 24 * 60 * 60;
@@ -261,10 +262,18 @@ function mutation(room, request, seat, now) {
 }
 
 export class RoomService {
-  constructor(store, { now = Date.now, bytes = randomBytes } = {}) {
+  constructor(store, { now = Date.now, bytes = randomBytes, records = null } = {}) {
     this.store = store;
+    this.records = records;
     this.now = now;
     this.bytes = bytes;
+  }
+  async flushRecords(room) {
+    if (!this.records || !room.recordEvents?.length) return;
+    try {
+      await this.records.submitEvents(room.recordEvents);
+      await this.store.compareAndSet(room.code, room.revision, { ...room, recordEvents: [] });
+    } catch { /* Keep the durable outbox; the next request retries delivery. */ }
   }
   async handle(request, ip = 'unknown') {
     if (!object(request) || !['create', 'join', 'poll', ...GAME_OPS].includes(request.op)) fail(400, 'invalid_operation', 'Unknown room action.');
@@ -306,10 +315,14 @@ export class RoomService {
         continue;
       }
       const seat = authenticate(room, request.token);
-      if (request.op === 'poll' || request.op === 'join') return { room: publicRoom(room), seat };
+      if (request.op === 'poll' || request.op === 'join') { await this.flushRecords(room); return { room: publicRoom(room), seat }; }
       const next = mutation(room, request, seat, now);
-      if (!next) return { room: publicRoom(room), seat };
-      if (await this.store.compareAndSet(code, room.revision, next)) return { room: publicRoom(next), seat };
+      if (!next) { await this.flushRecords(room); return { room: publicRoom(room), seat }; }
+      if (this.records) next.recordEvents = [...(room.recordEvents || []), ...roomRecordEvents(room, next, request.op)];
+      if (await this.store.compareAndSet(code, room.revision, next)) {
+        await this.flushRecords(next);
+        return { room: publicRoom(next), seat };
+      }
     }
     fail(409, 'room_busy', 'The room is busy. Reload its state and retry.');
   }

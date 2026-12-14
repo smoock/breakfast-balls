@@ -17,6 +17,8 @@ GENERATED_NAMES = {
     "index.apple-touch-icon.png", "index.audio.worklet.js", "index.audio.position.worklet.js",
     "index.service.worker.js", "index.offline.html", "index.manifest.json",
     "build-info.json", "third-party-notices.txt", ".nojekyll", "online.js", "online.css",
+    "feedback-admin.html", "feedback-admin.css", "feedback-admin.js", "feedback-sw.js",
+    "feedback.webmanifest", "feedback-icon.svg", "feedback-icon.png",
 }
 
 
@@ -50,7 +52,19 @@ def run_godot(binary, stage, *args):
 
 
 def build(args):
+    global ROOT
+    if getattr(args, "root", None):
+        ROOT = Path(args.root).resolve()
     binary = find_godot(args.godot)
+    source_digest = hashlib.sha256()
+    for folder in ("game", "web", "api", "server"):
+        for path in sorted((ROOT / folder).rglob("*")):
+            if path.is_file() and "source_blender" not in path.parts and path.suffix not in (".import", ".uid") and path.name != ".DS_Store":
+                source_digest.update(str(path.relative_to(ROOT)).encode())
+                source_digest.update(path.read_bytes())
+    for name in ("project.godot", "export_presets.cfg", "package.json", "package-lock.json"):
+        source_digest.update((ROOT / name).read_bytes())
+    source_hash = source_digest.hexdigest()
     version = subprocess.check_output([binary, "--version"], text=True).strip()
     output = Path(args.output).resolve()
     # Refuse paths where cleanup could destroy source files.
@@ -65,9 +79,17 @@ def build(args):
         stage = Path(folder)
         for name in ("project.godot", "export_presets.cfg"):
             shutil.copy2(ROOT / name, stage / name)
+        project_file = stage / "project.godot"
+        import re
+        project_file.write_text(re.sub(r'config/version="[^"]*"', 'config/version="0.9.0+' + source_hash[:12] + '"', project_file.read_text()))
         shutil.copytree(ROOT / "game", stage / "game", ignore=shutil.ignore_patterns("source_blender", "*.blend", "*.blend1", ".DS_Store"))
         (stage / "web").mkdir()
-        shutil.copy2(ROOT / "web/shell.html", stage / "web/shell.html")
+        # Embed the same ratings that the game loads; the lobby never maintains
+        # a second set of character stats or waits for the engine to download.
+        profiles = json.loads((ROOT / "game/golfer_profiles.json").read_text())
+        shell = (ROOT / "web/shell.html").read_text()
+        shell = shell.replace("<!--GOLFER_PROFILES-->", '<script type="application/json" id="golfer-profiles">' + json.dumps(profiles).replace("<", "\\u003c") + '</script>')
+        (stage / "web/shell.html").write_text(shell)
         # Only staged imports are resized; retained source art and native exports are unchanged.
         # 512 px is >2x the largest in-game portrait and cuts browser transfer/memory costs.
         for portrait in (stage / "game/assets/portraits").glob("*.png"):
@@ -86,11 +108,14 @@ def build(args):
         (destination / ".nojekyll").touch()
         for name in ("online.js", "online.css"):
             shutil.copy2(ROOT / "web" / name, destination / name)
+        for name in ("feedback-admin.html", "feedback-admin.css", "feedback-admin.js", "feedback-sw.js", "feedback.webmanifest", "feedback-icon.svg"):
+            shutil.copy2(ROOT / "web" / name, destination / name)
+        shutil.copy2(ROOT / "game/assets/breakfast-balls-icon.png", destination / "feedback-icon.png")
         notices = [ROOT / "web/THIRD_PARTY_NOTICES.txt", *sorted((ROOT / "game/assets/fonts").glob("*OFL.txt"))]
         notice_parts = [f"{path.name}\n{'=' * len(path.name)}\n{path.read_text()}" for path in notices if path.is_file()]
         if notice_parts:
             (destination / "third-party-notices.txt").write_text("\n\n".join(notice_parts))
-        manifest = {"game": "Breakfast Balls", "engine": version, "threads": False,
+        manifest = {"game": "Breakfast Balls", "engine": version, "threads": False, "sourceHash": source_hash,
                     "renderer": "WebGL 2 / Compatibility", "files": {}}
         for path in sorted(destination.iterdir()):
             if path.is_file():
@@ -112,11 +137,12 @@ def build(args):
     total = sum(item["bytes"] for item in manifest["files"].values())
     compressed = sum(item["gzip_bytes"] for item in manifest["files"].values())
     print(f"Ready: {output}\nBundle: {total / 1048576:.1f} MiB raw; {compressed / 1048576:.1f} MiB estimated gzip\nArchive: {archive}")
-    print("Preview: python3 tools/serve_web.py")
+    print("Preview with local room/leaderboard APIs: node tools/serve_online.mjs --port 8060")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", help="Godot executable (default: GODOT environment variable or local installation)")
+    parser.add_argument("--root", help="Source checkout to build (used by the trusted feedback worker)")
     parser.add_argument("--output", default=str(ROOT / "builds/web"))
     build(parser.parse_args())

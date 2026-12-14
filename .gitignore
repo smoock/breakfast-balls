@@ -1,5 +1,9 @@
 .godot/
 *.import
+!game/assets/models/tour_golfer.glb.import
+!game/assets/landscape/turf-grain.jpg.import
+!game/assets/landscape/ball-dimples.png.import
+!game/assets/models/woodland/*.png.import
 .DS_Store
 /builds/
 /node_modules/
@@ -7,3 +11,5 @@
 .env.*
 /test-results/
 __pycache__/
+/.feedback-local/
+/.feedback-workspaces/

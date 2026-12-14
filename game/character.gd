@@ -1,45 +1,148 @@
-extends RefCounted
-# Shared identity choices follow the generated portraits in assets/portraits.
+extends Node3D
+## The Blender skin and rigid kit share the same address, swing and foot controls.
+const SHAFT_LENGTH:=1.16
+const MODEL=preload("res://game/assets/models/tour_golfer.glb")
 const SKIN=["d2a079","d9a17f","cf9b79","d5a075","c99674","d5ae8f","ddb092","cda078"]
 const HAIR=["62412b","392c24","483225","211c18","2a211c","b8b8ad","795239","403027"]
 const BUILD=[0.94,1.06,0.98,0.96,1.18,1.04,0.90,0.94]
+const FACE_WIDTH=[0.94,1.08,1.0,0.97,1.10,1.02,0.92,0.93]
 
-static func face(course: Node3D,parent: Node3D,id: int) -> void:
-	var skin:=Color(SKIN[id]); var hair:=Color(HAIR[id])
-	var root:=Node3D.new(); root.position=Vector3(0,0.94,-0.20); parent.add_child(root)
-	root.name="HeadPivot"
-	var head=course.sphere(Vector3.ZERO,0.20,skin,root)
-	head.scale=Vector3(0.92 if id in [1,4] else 0.80,1.16 if id in [0,7] else 1.08,0.87)
-	var jaw=course.sphere(Vector3(0,-0.105,-0.035),0.13,skin,root); jaw.scale=Vector3(0.95,0.70,0.95)
-	for side in [-1,1]:
-		var ear=course.sphere(Vector3(side*0.17,-0.015,0),0.047,skin,root); ear.scale=Vector3(0.5,1,0.72)
-		course.sphere(Vector3(side*0.055,0.024,-0.165),0.030,Color("f5eee1"),root)
-		course.sphere(Vector3(side*0.055,0.023,-0.189),0.014,Color("443529"),root)
-		course.sphere(Vector3(side*0.051,0.029,-0.199),0.005,Color.WHITE,root)
-		var brow=course.sphere(Vector3(side*0.06,0.067,-0.171),0.036,hair,root); brow.scale=Vector3(1,0.22,0.35); brow.rotation.z=side*0.10
-		var cheek=course.sphere(Vector3(side*0.094,-0.035,-0.134),0.06,skin.lightened(0.025),root); cheek.scale=Vector3(0.8,0.65,0.65)
-	var nose=course.sphere(Vector3(0,-0.011,-0.191),0.041,skin,root); nose.scale=Vector3(0.68,1.25,0.9)
-	var lip=course.sphere(Vector3(0,-0.09,-0.165),0.04,Color("9b6251"),root); lip.scale=Vector3(1,0.20,0.3)
-	var smile=course.sphere(Vector3(0,-0.086,-0.173),0.030,Color("efe8d9"),root); smile.scale=Vector3(1,0.13,0.15)
-	if id in [0,1,4]:
-		for j in range(27):
-			var a: float=PI*float(j)/26
-			var beard=course.sphere(Vector3(cos(a)*0.12,-0.06-sin(a)*0.12,-0.08-sin(a)*0.07),0.039 if id!=1 else 0.02,hair,root)
-			beard.scale=Vector3(1,1.3 if id==0 else 1,0.8)
-	for j in range(22):
-		var a: float=TAU*j/22.0
-		if sin(a)<-0.5: continue
-		var lock=course.sphere(Vector3(cos(a)*0.163,0.065,sin(a)*0.145),0.058,hair,root)
-		lock.scale=Vector3(0.65,1.1,0.80)
-		if id in [0,7]:
-			var lower=course.sphere(Vector3(cos(a)*0.177,-0.08,sin(a)*0.152+0.035),0.065,hair,root); lower.scale=Vector3(0.66,1.65 if id==0 else 1.1,0.83)
-	var cap=course.sphere(Vector3(0,0.15,0.005),0.207,Color("f2ead8"),root); cap.scale=Vector3(0.92,0.52,0.88)
-	var brim=course.sphere(Vector3(0,0.12,-0.19),0.20,Color("f2ead8"),root); brim.scale=Vector3(0.85,0.055,0.85)
-	var button=course.sphere(Vector3(0,0.26,0),0.017,Color("ddd4c1"),root)
-	button.scale.y=0.5
+class Segment extends Node3D:
+	var length: float
+	var rest_length: float
 
-static func tailoring(course: Node3D,parent: Node3D,color: Color) -> void:
+	func pose(start: Vector3, end: Vector3) -> void:
+		var offset:=end-start
+		length=offset.length()
+		position=start
+		quaternion=Quaternion(Vector3.DOWN,offset/length)
+
+var skeleton: Skeleton3D
+var controls: Array[Node3D]=[]
+var torso: Node3D
+var clubheads: Array[Node3D]=[]
+var build: float
+
+func club_family(club: int) -> int:
+	return 2 if club==13 else 0 if club<3 else 1
+
+func strike_offset(club: int,ball_radius: float) -> float:
+	var mesh:=clubheads[club_family(club)] as MeshInstance3D
+	return ball_radius-mesh.get_aabb().position.x
+
+func _control(label: String,parent: Node3D,rest_length:=0.0) -> Node3D:
+	var bone:=skeleton.find_bone(label)
+	var node: Node3D
+	if rest_length>0.0:
+		var segment:=Segment.new()
+		segment.rest_length=rest_length
+		node=segment
+	else:
+		node=Node3D.new()
+	node.name=label
+	parent.add_child(node)
+	node.position=skeleton.get_bone_global_rest(bone).origin
+	if parent==torso:
+		node.position-=torso.position
+	controls[bone]=node
+	return node
+
+func configure(identity: int, shirt_color: Color, parts: Array) -> void:
+	var model: Node3D=MODEL.instantiate()
+	add_child(model)
+	skeleton=model.get_node("GolferRig/Skeleton3D")
+	controls.resize(skeleton.get_bone_count())
+	build=BUILD[identity]
+	_control("Pelvis",self)
+	torso=_control("SwingTorso",self)
+	var head:=_control("Head",torso)
+	head.name="HeadPivot"
+	var palette: Dictionary={"Polo":shirt_color,"Skin":Color(SKIN[identity]),"Hair":Color(HAIR[identity])}
+	var dyed: Dictionary={}
+	var features: Array[String]=["Face","TourCap","ShoulderHair" if identity==0 else "WavyHair" if identity==7 else "CroppedHair"]
+	for item: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
+		if item.name in [&"Driver",&"Iron",&"Putter"]:
+			continue
+		if item.get_parent()==model:
+			if not String(item.name) in features:
+				item.free()
+				continue
+			item.reparent(head,false)
+			item.scale=Vector3(FACE_WIDTH[identity],1.035 if identity in [0,7] else 1.0,1.0)
+		for surface in item.mesh.get_surface_count():
+			var original: StandardMaterial3D=item.mesh.surface_get_material(surface)
+			var slot:=original.resource_name
+			if slot=="Complexion":
+				var complexion: StandardMaterial3D=original.duplicate()
+				complexion.uv1_offset=Vector3(float(identity%4)*0.25,-0.5 if identity>=4 else 0.0,0)
+				item.set_surface_override_material(surface,complexion)
+				continue
+			if not palette.has(slot):
+				continue
+			if not dyed.has(slot):
+				var material: StandardMaterial3D=original.duplicate()
+				material.vertex_color_use_as_albedo=true
+				material.albedo_color=palette[slot]
+				dyed[slot]=material
+			item.set_surface_override_material(surface,dyed[slot])
 	for side in [-1,1]:
-		var collar=course.sphere(Vector3(side*0.075,0.66,-0.20),0.09,color.lightened(0.14),parent)
-		collar.scale=Vector3(0.65,0.45,0.30); collar.rotation.z=side*0.5
-	for y in [0.53,0.58,0.63]: course.sphere(Vector3(0,y,-0.265),0.013,Color("f1e7d2"),parent)
+		_control("Thigh%d"%side,self,0.51)
+		_control("Shin%d"%side,self,0.525)
+		_control("Shoe%d"%side,self)
+		parts.append(_control("Upper%d"%side,torso,0.43))
+		parts.append(_control("Fore%d"%side,torso,0.40))
+		parts.append(_control("Hand%d"%side,torso))
+	var shaft:=MeshInstance3D.new()
+	var tube:=CylinderMesh.new()
+	tube.height=SHAFT_LENGTH
+	tube.bottom_radius=0.011
+	tube.top_radius=0.006
+	tube.radial_segments=12
+	tube.rings=0
+	var metal:=StandardMaterial3D.new()
+	metal.albedo_color=Color("a5b5b3")
+	metal.roughness=0.34
+	metal.metallic=0.44
+	shaft.mesh=tube
+	shaft.material_override=metal
+	torso.add_child(shaft)
+	parts.append(shaft)
+	var grip:=MeshInstance3D.new()
+	var rubber:=CylinderMesh.new()
+	rubber.height=0.24
+	rubber.bottom_radius=0.017
+	rubber.top_radius=0.014
+	rubber.radial_segments=12
+	rubber.rings=0
+	var dark:=StandardMaterial3D.new()
+	dark.albedo_color=Color("383d36")
+	dark.roughness=0.95
+	grip.mesh=rubber
+	grip.material_override=dark
+	grip.position.y=-0.53
+	shaft.add_child(grip)
+	var contact:=Node3D.new()
+	torso.add_child(contact)
+	parts.append(contact)
+	for label in ["Driver","Iron","Putter"]:
+		var mesh: Node3D=model.get_node(label)
+		mesh.reparent(contact,false)
+		clubheads.append(mesh)
+
+func update_skin(club: int,offset: float) -> void:
+	# Bones in the master are independent and upright. The two-link IK controls give
+	# them their final local frame; vertex weights preserve the continuous elbows and knees.
+	for bone in controls.size():
+		var control:=controls[bone]
+		var frame:=control.transform
+		if control.get_parent()==torso:
+			frame=torso.transform*frame
+		if control is Segment:
+			frame.basis=frame.basis.scaled_local(Vector3(1,control.length/control.rest_length,1))
+		elif control==torso or control.name==&"Pelvis":
+			frame.basis=frame.basis.scaled_local(Vector3(build,1,1))
+		skeleton.set_bone_pose(bone,frame)
+	var selected:=club_family(club)
+	for i in clubheads.size():
+		clubheads[i].visible=(i==selected)
+		clubheads[i].position.x=offset

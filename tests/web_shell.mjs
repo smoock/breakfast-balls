@@ -44,13 +44,59 @@ try {
   }
   await page.close();
 
-  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const mobile = await browser.newPage({
+    viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3,
+  });
   await mobile.goto(baseURL);
   assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  await mobile.getByRole('button', { name: 'Controls', exact: true }).click();
-  assert.equal(await mobile.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  pass('mobile landing and controls have no horizontal overflow');
+  await mobile.getByRole('button', { name: 'Controls', exact: true }).tap();
+  assert(await mobile.getByText('Hold Swing to build power.', { exact: false }).isVisible());
+  await mobile.getByRole('button', { name: 'Close controls' }).tap();
+  await mobile.getByRole('button', { name: 'Play online with friends' }).tap();
+  assert(await mobile.getByRole('button', { name: 'Join room' }).isVisible());
+  await mobile.getByRole('button', { name: 'Close online room' }).tap();
+  pass('touch launcher offers swing help and access to the online lobby');
+
+  await mobile.getByRole('button', { name: 'Play in browser' }).tap();
+  await mobile.waitForFunction(() => document.documentElement.dataset.gameState === 'playing', null, { timeout: 120000 });
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 568, height: 320 }]) {
+    await mobile.setViewportSize(viewport);
+    await mobile.waitForFunction(({ width, height }) => {
+      const canvas = document.getElementById('canvas');
+      return canvas.width === width && canvas.height === height - 44
+        && canvas.clientWidth === canvas.width && canvas.clientHeight === canvas.height
+        && document.documentElement.scrollHeight === innerHeight;
+    }, viewport);
+    assert.equal(await mobile.evaluate(() => window.BreakfastLaunch.phoneLayout), true);
+    const bounds = await mobile.getByRole('button', { name: 'Controls', exact: true }).boundingBox();
+    assert(bounds.width >= 44 && bounds.height >= 44);
+  }
+  pass('portrait and landscape canvas use the safe play area and one rendering pixel per CSS pixel');
   await mobile.close();
+
+  const preview = await browser.newPage({ viewport: { width: 1280, height: 960 } });
+  const previewURL = new URL(baseURL);
+  previewURL.searchParams.set('preview', 'phone');
+  await preview.goto(previewURL.href);
+  await preview.getByRole('button', { name: 'Play in browser' }).click();
+  await preview.waitForFunction(() => window.__breakfastBallsState?.mobile_layout, null, { timeout: 120000 });
+  const previewBox = await preview.locator('#canvas').boundingBox();
+  assert.equal(previewBox.width, 390);
+  assert.equal(previewBox.height, 800);
+  assert.equal(previewBox.x, (1280 - 390) / 2);
+  async function previewPoint(action) {
+    await preview.waitForFunction(key => !!window.__breakfastBallsState.touch_targets[key], action);
+    const [x, y, w, h] = await preview.evaluate(key => window.__breakfastBallsState.touch_targets[key], action);
+    return [previewBox.x + x + w / 2, previewBox.y + y + h / 2];
+  }
+  await preview.mouse.click(...await previewPoint('practice'));
+  await preview.mouse.move(...await previewPoint('swing'));
+  await preview.mouse.down();
+  await preview.waitForFunction(() => window.__breakfastBallsState.swing_power > 0.15);
+  await preview.mouse.up();
+  await preview.waitForFunction(() => window.__breakfastBallsState.strokes === 1);
+  pass('desktop phone preview centers the game and plays a touch-layout shot using a mouse');
+  await preview.close();
 
   const offline = await browser.newPage();
   await offline.route('**/index.js', route => route.abort('failed'));

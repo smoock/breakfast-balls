@@ -1,10 +1,10 @@
 # Private online rounds
 
-The browser edition supports two to four golfers on separate computers. Choose **Play online**, enter a five-letter name, create a room, and share its link or six-character code. Once everyone has joined, the host starts the round. The golfer whose turn it is controls the shot and continues from the result; everyone else watches. Stroke Play, Skins, and the three-hole Pin Challenge use the existing Godot rules.
+The browser edition supports two to four golfers on separate computers. Choose **Play online**, enter a 1–5-letter name, create a room, and share its link or six-character code. Once everyone has joined, the host starts the round. The golfer whose turn it is controls the shot and continues from the result; everyone else watches. Stroke Play, Skins, and the three-hole Pin Challenge use the existing Godot rules.
 
 Rooms are private by invitation, without player accounts or public matchmaking. A seat token is kept in that tab's session storage. Refreshing the same tab reconnects to that seat. Leaving pauses automatic reconnect; the online dialog offers **Resume room**. Clearing that storage loses the reconnect token, and opening the invite in a different browser does not recover an occupied seat. Keep the original tabs open for the round. A started room does not accept replacement players.
 
-Saved rooms expire 24 hours after their last accepted change. If a shot is interrupted before its result can be saved, a golfer can recover the previous lie after 60 seconds and retry it. There is no permanent online career, leaderboard, or cross-device account recovery. Online play does not write local club records. Local play and practice remain available without the room service.
+Saved rooms expire 24 hours after their last accepted change. If a shot is interrupted before its result can be saved, a golfer can recover the previous lie after 60 seconds and retry it. The club record book is shared across all players and persists beyond room expiry. Eligible accepted online shots and round scores contribute once, after the golfer keeps the shot; Breakfast Ball and Pin Challenge exclusions apply. Online play does not write browser-local personal records. There is no cross-device account recovery. Local play and practice remain available without the room service.
 
 ## Implementation
 

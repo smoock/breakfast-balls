@@ -70,7 +70,7 @@ func run() -> void:
 	# Records from discarded opening shots never reach disk or the record book.
 	opening_round(1)
 	game.leaderboard=game._default_leaderboard()
-	game.leaderboard_path="/private/tmp/breakfast-feature-test-records.json"
+	game.leaderboard_path=OS.get_cache_dir()+"/breakfast-feature-test-records.json"
 	game.records_enabled=true
 	game.shoot(0.3); simulate()
 	game._record("longest_drive",310,false,"TOMMY","310 yd drive")

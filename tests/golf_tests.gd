@@ -55,6 +55,17 @@ func run() -> void:
 	check(not game.parsec_setup_open,"Escape closes the Parsec setup card")
 	game.player_count=4; game.round_length=3; game.mode=0; start_test_round()
 	check(game.players.size()==4,"four local golfers")
+	var book = game.hud.yardage_book
+	book._prepare(game)
+	var tee_view: Rect2=book.world
+	check(not book.green_detail and tee_view.has_point(book.xz(game.course.tee)) and tee_view.has_point(book.xz(game.course.pin)), "hole plan contains the active tee and pin")
+	var pin_on_page: Vector2=book.project(game.course.pin,Rect2(Vector2.ZERO,book.PLOT_SIZE))
+	check(not book._guides.is_empty(),"tee plan has printed pin distances")
+	for guide in book._guides:
+		var radius_m: float=pin_on_page.distance_to(guide.points[8])*tee_view.size.x/book.PLOT_SIZE.x
+		check(absf(radius_m-int(guide.text)*game.YARD)<0.01,"yardage arc measures its printed distance to the cup")
+	var edge: PackedVector2Array=book.clip_segment(Vector2(5,5),Vector2(29,17),Rect2(0,0,15,10))
+	check(edge.size()==2 and edge[1].is_equal_approx(Vector2(15,10)), "off-page aim keeps its bearing")
 	game.wind=Vector2.ZERO
 	game.shoot(1.0)
 	simulate()
@@ -70,6 +81,12 @@ func run() -> void:
 	game.ball_pos=game.course.pin+Vector3(0,0,2.0)
 	game.ball_pos.y=game.course.height_at(game.ball_pos.x,game.ball_pos.z)+0.22
 	game.players[0].pos=game.ball_pos; game._prepare_turn()
+	book._prepare(game)
+	check(book.green_detail and book.world.size.y < tee_view.size.y * 0.5, "nearby lie opens a closer green plan")
+	game.overview=true
+	book._prepare(game)
+	check(not book.green_detail, "flyover switches back to the full route")
+	game.overview=false
 	game.wind=Vector2.ZERO; game.club=13
 	game.shoot(2.0/(game.club_range()*game.YARD))
 	simulate()
@@ -136,7 +153,7 @@ func run() -> void:
 	start_test_round(); game.wind=Vector2.ZERO
 	for heading in [0.0,0.7,-1.2,2.6]:
 		game.aim=heading; game._update_marker()
-		check(game.swing_parts[7].global_position.distance_to(game.ball_pos)<0.001,"clubhead addresses ball at rotated aim")
+		check(game.swing_parts[7].global_position.distance_to(game.ball.global_position)<0.001,"clubhead addresses ball at rotated aim")
 		var stance_axis: Vector3=game.golfer.global_basis.x.normalized()
 		check(absf(stance_axis.dot(game.aim_direction()))>0.999,"stance parallel to target line")
 	game.aim=0; game._update_marker()
@@ -284,7 +301,7 @@ func run() -> void:
 		game._pose_swing(2.25)
 		check(game.golfer.get_node("SwingTorso").rotation.y>0,"follow-through turns toward target")
 		game._pose_swing(0)
-		check(game.swing_parts[7].global_position.distance_to(game.ball_pos)<0.001,"detailed character preserves impact alignment")
+		check(game.swing_parts[7].global_position.distance_to(game.ball.global_position)<0.001,"detailed character preserves impact alignment")
 	game.course.build(0)
 	var bunker: Vector4=game.course.bunkers[0]
 	check(game.course.base_height_at(bunker.x,bunker.y)-game.course.height_at(bunker.x,bunker.y)>1.0,"bunker has physical terrain depth")
@@ -300,6 +317,13 @@ func run() -> void:
 	check(game.leaderboard.hole_in_ones.value==2 and game.leaderboard.hole_in_ones.by_name.BIRDY==2,"hole-in-one counter persists total and player tally")
 	game.player_count=1; game.name_entry_index=0; game.name_entry_value="EGGSY"; game._accept_name_entry()
 	check(game.players[0].tag=="EGGSY" and game.state=="aim","confirmed five-letter tag starts the round")
+	game.mode=0; game.player_count=1; game.name_entry_index=0; game.state="name_entry"; game.name_entry_value=""
+	game._accept_name_entry()
+	check(game.state=="name_entry","empty name cannot continue")
+	for tag in ["A","JO","SAM","ALEX"]:
+		game.name_entry_index=0; game.state="name_entry"; game.name_entry_value=tag
+		game._accept_name_entry()
+		check(game.players[0].tag==tag and game.state=="aim","short name starts round: "+tag)
 	game.records_enabled=false
 	print("GOLF_TESTS: %d checks, %d failures"%[checks,failures])
 	game.free()

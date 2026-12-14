@@ -1,6 +1,14 @@
 # Breakfast Balls in Codex Cloud
 
-Use the GitHub repository [smoock/breakfast-balls](https://github.com/smoock/breakfast-balls). The root `project.godot` is the active project. Cloud tasks use committed GitHub files; uncommitted work on your Mac is not automatically uploaded.
+Use **Breakfast Balls** in Codex Cloud for development on desktop and mobile. The [GitHub main branch](https://github.com/smoock/breakfast-balls/tree/main) is the starting point for new work. The active project is the root `project.godot`. Changes in another task or on a Mac become available through Git after you push them.
+
+## Start or resume work
+
+1. In Codex, choose **Cloud** and select **Breakfast Balls**. For a new change, start from the latest `main` on a fresh `codex/<short-description>` branch. To continue unfinished work, resume its task or check out its pushed branch.
+2. Check `git status --short --branch` and `git log -1 --oneline`. Preserve any work already in the checkout. Run `npm ci` if dependencies are missing or the lockfile has changed since setup. Reinstall Chromium with `npx playwright install chromium` if Playwright changed.
+3. Describe the change and request the applicable checks, a commit, and a push to the feature branch. Ask for a draft pull request if you want one. Review and merge into `main` to include the changes in the next new task.
+
+Cloud development and web exports work without the Mac or its editor integrations. Use local hardware as needed to evaluate graphics, input feel, Blender assets, and performance. To update a clean Mac checkout on `main`, run `git pull --ff-only`.
 
 ## Create the reusable environment
 
@@ -13,15 +21,6 @@ The setup script installs the official Linux x86_64 Godot editor and matching si
 For restricted networking, enable **Package managers** and allow Playwright's download hosts `cdn.playwright.dev`, `playwright.download.prss.microsoft.com`, and `storage.googleapis.com` (the observed browser archive redirect). GitHub release downloads and npm are covered by the package-manager preset. If a download redirects to another host, add only the host identified by the failed request. Development tests use local services and do not need production payment, Redis, or Vercel credentials.
 
 After the checks finish, review the setup report and select **Publish**. Saving a draft alone does not make it available to mobile tasks. If setup changes later, edit and republish; existing tasks retain their own state. See the [official cloud environment guide](https://learn.chatgpt.com/docs/environments/cloud-environments).
-
-## Work from your phone
-
-1. Open **Codex**, choose **Cloud**, and select **Breakfast Balls**.
-2. Describe the change. For example: “Create a `codex/clubhouse-help` branch from the latest main. Improve the clubhouse help text, run relevant checks, then commit and push the branch and open a pull request. Do not deploy.”
-3. Review the diff and test results. Merge the pull request when ready.
-4. Back on the Mac, finish or commit any local work before pulling. Use `git pull --ff-only` from a clean `main` checkout; resolve divergence deliberately instead of overwriting local work.
-
-Cloud tasks can run while the Mac is asleep. The desktop Godot/Blender MCP servers are local integrations and are not required for code changes, headless tests, or web exports. Keep local playtesting for graphics, input feel, authored Blender changes, and hardware performance.
 
 ## Commands
 
@@ -39,8 +38,10 @@ python3 tools/verify_cloud.py --build-web
 node tools/serve_online.mjs --port 8060
 
 # Actual browser journeys against that preview.
-BROWSER_CHANNEL=chromium npm run test:web
-BROWSER_CHANNEL=chromium npm run test:online:browser
+export BROWSER_CHANNEL=chromium WEB_URL=http://127.0.0.1:8060
+npm run test:web
+npm run test:mobile
+npm run test:online:browser
 ```
 
 The verifier discovers the cloud Godot installation without relying on shell PATH changes. Set `GODOT` to a full executable path to use an existing local installation. Browser journeys use software rendering in typical cloud environments and can be slow; their results are functional checks, not GPU benchmarks. Generated builds, `node_modules`, `.godot`, and test output stay outside Git.
