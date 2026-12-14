@@ -127,7 +127,7 @@ Players tee off in order, then the farthest unfinished ball plays next. Stroke P
 
 Water costs one stroke. The ball drops on the approach bank when space permits and otherwise returns to its previous safe lie. The stone bridge deck is playable. Out-of-bounds costs one stroke and a replay from the previous lie. Each hole caps at par + 5.
 
-The shared terrain model controls ball bounce, roll, green slope, rough, bunkers, water and bounds. Wind affects airborne balls, trees can deflect shots, and spin changes flight and landing behavior. The cup is deliberately forgiving. Distances vary with elevation, lie, wind and roll; the displayed bag distances are carry baselines. Physics is simplified for accessible play, not a professional golf simulator.
+The shared terrain model controls ball bounce, roll, green slope, rough, bunkers, water and bounds. Wind affects airborne balls, trees can deflect shots, and spin changes flight and landing behavior. For a putt to drop, the whole ball must fit inside the rim. Firmer putts need to cross closer to the centre. A ball travelling at 2.5 m/s or faster at the hole rolls through. Distances vary with elevation, lie, wind and roll; the displayed bag distances are carry baselines. Physics is simplified for accessible play, not a professional golf simulator.
 
 ## Distance source
 

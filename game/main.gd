@@ -15,6 +15,8 @@ const ADDRESS_GRIP:=Vector3(0,1.00,-0.42)
 const ADDRESS_SHAFT:=Vector3(0.10,-0.90,-0.66)
 const BALL_RADIUS := 0.075
 const BALL_GROUND_CLEARANCE := Course.BALL_GROUND_CLEARANCE
+const PUTT_CAPTURE_RADIUS := Course.CUP_RADIUS - BALL_RADIUS
+const PUTT_MAX_ENTRY_SPEED := 2.5 # metres per second at the cup
 var course: Node3D
 var camera: Camera3D
 var sun: DirectionalLight3D
@@ -1077,13 +1079,24 @@ func _step_flight(delta: float) -> void:
 			ball_pos.y=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
 			_resolve_trees(old)
 			_track_shot_segment(old)
-			var a:=Vector2(old.x,old.z); var b:=Vector2(ball_pos.x,ball_pos.z); var cup:=Vector2(course.pin.x,course.pin.z)
-			var closest: Vector2=Geometry2D.get_closest_point_to_segment(cup,a,b)
-			if closest.distance_to(cup)<0.65 and velocity.length()<5.0: _sink(); break
+			if _roll_drops(old): _sink(); break
 			if velocity.length()<ShotGuide.STOP_SPEED: _finish_shot(); break
 		shot_distance=Vector2(ball_pos.x-shot_origin.x,ball_pos.z-shot_origin.z).length()/YARD
 		if shot_time>30: _finish_shot(); break
 	_sync_ball_visual(state=="flight")
+
+func _roll_drops(old: Vector3) -> bool:
+	# Sweep each step so the ball cannot skip over the cup between samples.
+	var cup := Vector2(course.pin.x,course.pin.z)
+	var closest := Geometry2D.get_closest_point_to_segment(cup,Vector2(old.x,old.z),Vector2(ball_pos.x,ball_pos.z))
+	var offset_sq := closest.distance_squared_to(cup)
+	if club != 13:
+		# Preserve the existing rollout rules for chips and other airborne shots.
+		return offset_sq < 0.65*0.65 and velocity.length_squared() < 5.0*5.0
+	# A dying putt must fit inside the lip. A firmer roll needs more of
+	# the cup's width to fall, so it has to cross closer to the centre.
+	var pace_sq := velocity.length_squared() / (PUTT_MAX_ENTRY_SPEED * PUTT_MAX_ENTRY_SPEED)
+	return offset_sq < PUTT_CAPTURE_RADIUS * PUTT_CAPTURE_RADIUS * (1.0 - pace_sq)
 
 func _resolve_trees(old: Vector3) -> void:
 	const CANOPY_RADIUS: float=3.5

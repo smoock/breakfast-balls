@@ -4,6 +4,7 @@ const Data = preload("res://game/data.gd")
 const BALL_GROUND_CLEARANCE := 0.22
 const PEG_HEIGHT := 0.043
 const TEE_CLEARANCE := BALL_GROUND_CLEARANCE + PEG_HEIGHT
+const CUP_RADIUS := 0.24
 const Layouts=preload("res://game/layouts.gd")
 var green_radii := Vector2(16,16)
 var green_center := Vector2.ZERO
@@ -334,7 +335,10 @@ func build(index: int, tees: int=0) -> void:
 		var marker := mesh_node(marker_mesh, null, ground_point(tee.x + side * 5.0, tee.z))
 		marker.rotation.y = -side * 0.22
 	_build_flag()
-	cylinder(pin+Vector3(0,0.08,0),0.24,0.045,Color("153e2e"))
+	# A shallow dark inset at turf level keeps a near miss visible at the rim.
+	var cup := cylinder(ground_point(pin.x,pin.z,-0.01),CUP_RADIUS,0.05,Color("153e2e"))
+	cup.name = "Cup"
+	cup.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Dense-looking groves, batched into MultiMeshes for modest draw-call cost.
 	_build_trees()
 	_build_distant_woodland()
@@ -424,7 +428,7 @@ func _shade_woodland_floor() -> void:
 	mat.set_shader_parameter("canopy_extent", Vector2(width, height) * texel_size)
 
 func _build_flag() -> void:
-	cylinder(pin + Vector3(0,2.2,0),0.047,4.4,Color("f7eed6"))
+	cylinder(pin + Vector3(0,2.15,0),0.047,4.5,Color("f7eed6"))
 	var panel := PlaneMesh.new()
 	panel.orientation = PlaneMesh.FACE_Z
 	panel.size = Vector2(1.55, 0.91)

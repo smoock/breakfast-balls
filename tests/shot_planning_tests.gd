@@ -107,6 +107,9 @@ func test_green() -> void:
 				"putting camera stays close to the rolling ball")
 			check(game.camera.is_position_in_frustum(game.ball_pos) and game.camera.is_position_in_frustum(game.course.pin),
 				"putt and cup remain visible")
+			settle()
+			check(game.ball.visible and game.drills.last_medal == "SILVER" and game.distance_to_pin()*3.0 > 1.0,
+				"a straight putt that breaks over a foot left misses and cannot earn gold")
 		else:
 			check(not centered and game.shot_face > 0.2, "late release still pushes the putt")
 			settle()
@@ -114,12 +117,18 @@ func test_green() -> void:
 				"practice result describes the miss and its actual roll")
 		key(KEY_R)
 
+func read_practice_break() -> void:
+	# The 24-foot station breaks left. Aim 3.75 degrees uphill via the
+	# same quarter-degree steps available on a phone.
+	for tap in 15: game.hud.mobile_play._activate("aim:1")
+
 func test_drills() -> void:
 	var records: Dictionary = game.leaderboard.duplicate(true)
 	for station in 3:
 		key(KEY_1 + station)
 		check(game.planned_power == 0 and game.practice_station == station, "station switch clears previous power")
 		# Land the chip short to allow rollout. A pitch needs more carry.
+		if station == 0: read_practice_break()
 		var power: float = [0.59, 0.58, 0.79][station]
 		game.plan_power(power)
 		key(KEY_SPACE)
@@ -159,6 +168,7 @@ func test_speed() -> void:
 		if club == 0:
 			game.return_to_menu()
 			game.start_round()
+		if club == 13: read_practice_break()
 		var normal: Array
 		var normal_ticks := 0
 		for fast in [false, true]:
