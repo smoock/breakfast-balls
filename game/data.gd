@@ -62,18 +62,15 @@ static func face_error_scale(golfer: int, club: int, style: int=0) -> float:
 static func pressure_speed(golfer: int) -> float:
 	return 1.0+(10-golfer_rating(golfer,GolferStat.COMPOSURE))*0.025
 
-# Original layouts inspired by Augusta's terrain and strategic themes, not a replica.
-# name, par, yards, dogleg metres, elevation metres, hazard style
+# Botanical names and championship yardages for the Augusta-inspired routing.
+# Each entry gives the hole name, par and yards. Layouts owns the geometry.
 const HOLES = [
-	["First Pour", 4, 445, 34, 8, 0], ["Buttered Bend", 5, 585, -108, -6, 1],
-	["Short Stack", 4, 350, -15, 5, 0], ["Morning Glory", 3, 240, 0, -4, 0],
-	["Pine & Dine", 4, 495, -48, 13, 0], ["Sunny Side", 3, 180, 0, -9, 0],
-	["The Squeeze", 4, 450, 2, 6, 0], ["Rise & Grind", 5, 570, -45, 17, 0],
-	["Last Crumb", 4, 460, -39, -10, 0], ["Downhill Diner", 4, 495, -100, -22, 0],
-	["Cold Brew", 4, 520, 34, -13, 2], ["Golden Hour", 3, 155, 0, -3, 3],
-	["Amen & Eggs", 5, 545, -112, -7, 3], ["Peach Please", 4, 440, -20, 8, 0],
-	["Second Helping", 5, 550, 8, -9, 3], ["Pink Sunday", 3, 170, 0, -3, 2],
-	["Biscuit Business", 4, 450, 0, 8, 0], ["The Check", 4, 465, 73, 15, 0]
+	["Tea Olive",4,445], ["Pink Dogwood",5,585], ["Flowering Peach",4,350],
+	["Flowering Crab Apple",3,240], ["Magnolia",4,495], ["Juniper",3,180],
+	["Pampas",4,450], ["Yellow Jasmine",5,570], ["Carolina Cherry",4,460],
+	["Camellia",4,495], ["White Dogwood",4,520], ["Golden Bell",3,155],
+	["Azalea",5,545], ["Chinese Fir",4,440], ["Firethorn",5,550],
+	["Redbud",3,170], ["Nandina",4,450], ["Holly",4,465]
 ]
 
 static func score_name(strokes: int, par: int) -> String:

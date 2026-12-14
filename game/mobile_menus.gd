@@ -199,7 +199,9 @@ func _options(title: String, captions: Array, prefix: String, values: Array, cur
 func _home() -> void:
 	_title("The Early Bird Golf Club", "Breakfast Balls.")
 	_label(body, "Magnolia Pines", 22, CREAM, hud.serif)
-	_label(body, "%s · %d holes · %d %s" % [MODES[game.mode], 3 if game.mode == 2 else game.round_length, game.player_count, "golfer" if game.player_count == 1 else "golfers"], 15, MUTED)
+	var routing := "%d holes" % (3 if game.mode == 2 else game.round_length)
+	if game.mode != 2 and game.round_length == 3 and game.amen_corner: routing="Amen Corner"
+	_label(body, "%s · %s · %d %s" % [MODES[game.mode], routing, game.player_count, "golfer" if game.player_count == 1 else "golfers"], 15, MUTED)
 	_button(body, "Set up round", "setup")
 	_button(body, "Short-game practice", "practice")
 	var row := _row()
@@ -220,6 +222,8 @@ func _setup() -> void:
 		_label(body, "Play holes 6, 12 and 16. Each golfer gets one shot at each pin.", 15, MUTED)
 	else:
 		_options("Holes", ["3", "9", "18"], "holes", [3,9,18], game.round_length)
+		if game.round_length == 3:
+			_options("Three-hole route", ["Random 3", "Amen Corner"], "trio", [0,1], int(game.amen_corner))
 		if game.round_length == 9:
 			_options("Starting nine", ["Front nine", "Back nine"], "nine", [0,1], game.nine_side)
 	_button(body, "Choose golfers", "golfers")
@@ -284,9 +288,13 @@ func _name_entry() -> void:
 func _help() -> void:
 	_title("Field guide", "How to swing")
 	for entry in [
-		["Line it up", "Drag across the fairway to turn toward your target. Open Map for a closer look at the hole or green."],
+		["Line it up", "Drag across the fairway to turn toward your target. Open Map and tap a spot to set aim and power."],
 		["Choose a club", "Tap the current club to open your bag. Compare distances before making your selection."],
+		["Plan the shot", "Tap or drag the power bar. The dots estimate clean carry or putt break. Leave room for trees and rollout."],
+		["Time it", "Power pauses at your mark, then keeps climbing. Past 100% you lose contact. Free removes the pause."],
 		["Make the swing", "Hold Swing to build power. Lift when the contact needle is near the center. Slide off the button to cancel."],
+		["Shape the shot", "Slide sideways within Swing for a draw or fade. Use 4× to speed up a local shot after impact."],
+		["Practice medals", "Finish inside the gold ring to build a streak. For gold, sink the putt, chip within 3 ft or pitch within 6 ft."],
 		["Read the lie", "Putts use feet. Other clubs show yards. Rough, sand and wind affect the shot."]
 	]:
 		_label(body, entry[0], 17, GOLD, hud.bold)
@@ -376,11 +384,7 @@ func _act(action: String) -> void:
 		"setup", "golfers": subpage = action
 		"home": subpage = ""
 		"donate": hud.donation_message = Donations.open_checkout(game)
-		"skip":
-			var event := InputEventKey.new()
-			event.keycode = KEY_ENTER
-			event.pressed = true
-			game._input(event)
+		"skip": game.end_replay()
 		"calibrate": game.record_calibration_sample()
 		_: hud._action(action)
 	revision = "#"

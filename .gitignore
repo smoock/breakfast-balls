@@ -2,6 +2,7 @@
 *.import
 !game/assets/models/tour_golfer.glb.import
 !game/assets/landscape/turf-grain.jpg.import
+!game/assets/landscape/pine-straw.png.import
 !game/assets/landscape/ball-dimples.png.import
 !game/assets/models/woodland/*.png.import
 .DS_Store

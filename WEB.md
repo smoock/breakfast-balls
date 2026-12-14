@@ -54,7 +54,9 @@ Build from the current Git checkout containing the root `project.godot`. The old
 
 ## Browser scope
 
-The phone layout in this checkout supports portrait and landscape play. Drag the fairway or tap the arrows to aim. Tap the current club for the bag and estimated distances, or the mini map for the yardage book. Hold the gold swing button to build power, then lift to hit. Sliding off the button cancels the shot. For a desktop playtest, open the local preview with `?preview=phone`.
+The phone layout in this checkout supports portrait and landscape play. Drag the fairway or tap the arrows to aim. Tap the current club for the bag and estimated distances. Tap **Map** and pick a spot, or drag the power bar. Hold the gold swing button, then lift as the needle crosses the center. Sliding off the button cancels the shot. See [Plan a shot](README.md#plan-a-shot) for timing, shot shaping and practice. For a desktop playtest, open the local preview with `?preview=phone`.
+
+On detected software WebGL renderers (SwiftShader, llvmpipe or Software Rasterizer), the game draws the 3D scene at up to 700 pixels on the long edge and reuses the frame when the view is still. The HUD and meter keep updating at the normal canvas resolution. The renderer uses the same course and tree assets with shorter shadow distance. The read-only browser snapshot reports `performance.software_course`. Cached HUD frames have fewer draw calls than moving shots, so compare the same state, hole, camera and renderer. Hardware rendering keeps the regular 3D viewport.
 
 Run `BROWSER_CHANNEL=chromium npm run test:mobile` against the local web build for a touch-driven round and practice putt. The browser test covers touch input and rotation. Check frame pacing, thumb reach and release timing on physical phones before a mobile release.
 

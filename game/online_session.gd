@@ -207,6 +207,7 @@ func apply_snapshot(data: Dictionary) -> void:
 			if _finite_number(index) and int(index)>=0 and int(index)<game.course.trees.size(): game.tree_hits[int(index)]=true
 	game._sync_ball_visual(); game.ball.visible=bool(data.get("ball_visible",true))
 	game.cancel_swing_input(); game.focus_paused=false; game.overview=false
+	game.planned_power=0.0; game.fast_flight=false
 	game.pending_shot_records.clear(); game.record_notice=""; game.replay_path.clear()
 	game.trail.clear(); game.trail_tick=0.0; game.result_time=0.0
 	if game.state=="flight": game.trail.append(game.shot_origin)

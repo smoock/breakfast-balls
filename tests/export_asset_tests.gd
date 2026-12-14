@@ -34,7 +34,7 @@ func run() -> void:
 		if not textured_bark or not windblown_leaves:
 			printerr("MISSING WOODLAND MATERIAL: " + name)
 			failures += 1
-	for name in ["rough_sedge", "woodland_fern", "flowering_azalea"]:
+	for name in ["rough_sedge", "woodland_fern", "azalea_bank", "azalea_bank_white", "azalea_bank_crimson"]:
 		var mesh: Mesh = game.course._mesh_from_scene("res://game/assets/models/%s.glb" % name)
 		var paint := mesh.surface_get_material(0) as StandardMaterial3D if mesh else null
 		if paint == null or not paint.vertex_color_use_as_albedo:
@@ -49,7 +49,7 @@ func run() -> void:
 			printerr("MISSING COURSE MODEL: " + model_name)
 			failures += 1
 	var turf: ShaderMaterial = game.course.terrain_mesh.material_override
-	if not (turf.get_shader_parameter("turf_grain") is Texture2D and turf.get_shader_parameter("canopy_map") is Texture2D):
+	if not (turf.get_shader_parameter("turf_grain") is Texture2D and turf.get_shader_parameter("canopy_map") is Texture2D and turf.get_shader_parameter("pine_straw") is Texture2D):
 		printerr("MISSING TURF DETAIL")
 		failures += 1
 	for i in range(8):

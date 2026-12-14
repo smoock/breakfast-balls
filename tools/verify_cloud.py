@@ -11,7 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from install_cloud_godot import VERSION
 
-SUITES = ("golf_tests.gd", "web_compat_tests.gd", "online_game_tests.gd", "export_asset_tests.gd")
+SUITES = (
+    "golf_tests.gd", "web_compat_tests.gd", "online_game_tests.gd", "export_asset_tests.gd",
+    "shot_guide_tests.gd", "yardage_plan_tests.gd", "shot_planning_tests.gd",
+    "practice_drills_tests.gd", "swing_audio_tests.gd", "tree_collision_tests.gd",
+    "course_surface_tests.gd", "yardage_shapes_tests.gd", "augusta_course_tests.gd", "magnolia_round_tests.gd",
+    "water_drop_tests.gd", "breakfast_challenge_tests.gd", "golfer_stats_tests.gd", "feedback_tests.gd",
+)
 BAD_DIAGNOSTICS = ("SCRIPT ERROR:", "Parse Error:", "Failed to load script", "ERROR:")
 
 

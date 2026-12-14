@@ -75,11 +75,17 @@ func same_value(a,b) -> bool:
 	return a==b
 
 func check_short_strokes() -> void:
+	# The round is shuffled. A fixed six metres short of the pin puts the
+	# putter in the right bunker on Pink Dogwood. Compare both powers on turf.
+	var pin: Vector3=host.course.pin
+	var start: Vector3=host.course.ground_point(pin.x,pin.z+6.0,host.BALL_GROUND_CLEARANCE)
+	if host.course.lie_at(start)!="GREEN":
+		start=host.course.ground_point(pin.x,pin.z-6.0,host.BALL_GROUND_CLEARANCE)
+	check(host.course.lie_at(start)=="GREEN","short strokes start on putting grass")
 	for selected_club in [11,13]:
 		var full_travel:=0.0
 		for committed_power in [1.0,0.2]:
-			var pin: Vector3=host.course.pin
-			host.players[0].pos=host.course.ground_point(pin.x,pin.z+6.0,host.BALL_GROUND_CLEARANCE)
+			host.players[0].pos=start
 			host._prepare_turn(); host.select_club(selected_club)
 			if selected_club==11: host.set_shot_style(2)
 			var address: Vector3=host.swing_parts[7].global_position

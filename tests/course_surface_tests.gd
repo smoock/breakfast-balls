@@ -10,9 +10,9 @@ func check(ok: bool,label: String) -> void:
 	if not ok: failures+=1; printerr("FAIL: "+label)
 
 func run() -> void:
-	var game=Main.new(); root.add_child(game)
+	var game=Main.new(); game.sound_enabled=false; root.add_child(game)
 	game.set_process(false); game.set_physics_process(false)
-	game.sound_enabled=false; game.records_enabled=false; game.mode=0
+	game.records_enabled=false; game.mode=0
 	game.round_length=18; game.player_count=1; game.start_round()
 	var max_jump: float=0.0
 	for hole in range(18):
@@ -23,21 +23,35 @@ func run() -> void:
 		for i in range(1,course.creek_points.size()):
 			for sample in range(11):
 				var p: Vector2=course.creek_points[i-1].lerp(course.creek_points[i],sample/10.0)
-				check(course.lie_at(Vector3(p.x,0,p.y))=="WATER","creek remains water between authored control points")
+				check(course.terrain_lie_at(Vector3(p.x,0,p.y))=="WATER","creek remains water between authored control points")
 		if hole==15:
 			var bunker: Vector4=course.bunkers[1]
 			for sample in range(64):
 				var a: float=TAU*sample/64.0
-				var p:=Vector3(bunker.x+cos(a)*bunker.z,0,bunker.y+sin(a)*bunker.w)
+				var rim: Vector2 = course.bunker_point(bunker,Vector2.from_angle(a))
+				var p:=Vector3(rim.x,0,rim.y)
 				check(course.lie_at(p)!="WATER","hole 16 greenside bunker stays inland of lake")
 		for e in course.bunkers+course.ponds:
 			for sample in range(64):
 				var a: float=TAU*sample/64.0
 				var p:=Vector2(e.x+cos(a)*e.z,e.y+sin(a)*e.w)
+				if e in course.bunkers:
+					p=course.bunker_point(e,Vector2.from_angle(a))
+					check(absf(course.bunker_radius(p,e)-1.0)<0.001,"sculpted sand rim matches physics")
 				var n:=Vector2(cos(a),sin(a))*0.01
-				var jump: float=absf(course.height_at(p.x+n.x,p.y+n.y)-course.height_at(p.x-n.x,p.y-n.y))
+				var jump: float=absf(course.terrain_height_at(p.x+n.x,p.y+n.y)-course.terrain_height_at(p.x-n.x,p.y-n.y))
 				max_jump=maxf(max_jump,jump)
 				check(jump<0.08,"hole %d hazard boundary has no height discontinuity"%[hole+1])
+		game.overview=true
+		var address: Vector3 = game.camera.position
+		for frame in 100:
+			game._update_camera(0.1)
+			var eye: Vector3 = game.camera.position
+			check(eye.is_finite() and eye.y>course.height_at(eye.x,eye.z)+1.0,"flyover clears terrain")
+		check(game.camera.position.distance_to(course.pin)<100.0 and not game.camera.is_position_behind(course.pin),"flyover ends looking at the approach")
+		game.overview=false
+		game._update_camera(0.1,true)
+		check(game.camera.position.distance_to(address)<0.01 and game.flyover_time==0.0,"return to the same address")
 		game.wind=Vector2.ZERO; game.shoot(0.9)
 		for frame in range(2400):
 			if game.state!="flight": break

@@ -42,6 +42,7 @@ async function swing(duration = 600) {
   await page.waitForTimeout(duration);
   await page.keyboard.up('Space');
   await state('flight', 'release launches the ball');
+  await key('f');
   await state('result', 'shot physically settles at a result');
 }
 async function leaveRound() {
@@ -99,15 +100,26 @@ try {
   assert.equal((await snapshot()).club, 13);
   await clickGame(1140, 275);
   await waitFor(() => window.__breakfastBallsState?.book_open && window.__breakfastBallsState?.green_detail, 'click opens the large putting plan');
+  await clickGame(645, 383);
+  await waitFor(() => window.__breakfastBallsState?.planned_power > 0, 'illustrated map sets a shot plan');
+  await page.screenshot({ path: artifactPath('web-plan-book.png') });
   await key('Space');
   assert.equal((await snapshot()).strokes, 0, 'consulting the book keeps the ball at its lie');
   await key('Escape');
   await waitFor(() => !window.__breakfastBallsState?.book_open && window.__breakfastBallsState?.state === 'aim', 'Escape returns to the same shot');
+  await clickGame(698, 731);
+  await waitFor(() => Math.abs(window.__breakfastBallsState?.planned_power - 0.59) < 0.001, 'power ruler selects 59 percent');
+  await key('ArrowDown');
+  await waitFor(() => Math.abs(window.__breakfastBallsState?.planned_power - 0.58) < 0.001, 'one percent power adjustment');
+  await page.screenshot({ path: artifactPath('web-planned-putt.png') });
   const origin = (await snapshot()).ball;
   await swing(550);
   assert.notDeepEqual((await snapshot()).ball, origin, 'ball moved physically');
   await key('r');
   await state('aim', 'R retries a practice shot');
+  assert(Math.abs((await snapshot()).planned_power - 0.58) < 0.001, 'practice retry remembers the target');
+  await key('c');
+  await waitFor(() => window.__breakfastBallsState?.planned_power === 0, 'clear power mark');
   const retry = (await snapshot()).ball;
   assert(Math.hypot(retry.x - origin.x, retry.z - origin.z) < 0.01, 'retry returns to origin');
   for (const station of [1, 2]) {
@@ -152,8 +164,13 @@ try {
   await leaveRound();
 
   // Original round journey, including scorecard and opening-shot Breakfast Ball.
+  await clickGame(317, 549);
+  await waitFor(() => window.__breakfastBallsState?.amen_corner, 'choose Amen Corner');
   await key('Enter'); await state('name_entry', 'start normal round');
   await key('Enter'); await state('aim', 'confirm player name');
+  assert.equal((await snapshot()).hole_number, 11, 'the trio begins on White Dogwood');
+  await key('v'); await waitFor(() => window.__breakfastBallsState.overview, 'scout the approach');
+  await key('v'); await waitFor(() => !window.__breakfastBallsState.overview, 'return to address');
   await key('Tab'); await state('scorecard', 'Tab opens scorecard without moving browser focus');
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'canvas');
   await key('Enter'); await state('aim', 'return from scorecard');

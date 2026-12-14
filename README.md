@@ -1,6 +1,6 @@
 # Breakfast Balls
 
-A playable native Godot 4.7 golf prototype: local hot-seat golf, playful golfers, tour-scale distances, and an original 18-hole par-72 course called **Magnolia Pines**. No account, network connection, or downloaded assets are required to play.
+A playable native Godot 4.7 golf prototype: local hot-seat golf, playful golfers, tour-scale distances, and the Augusta-inspired 18-hole par-72 **Magnolia Pines**. No account, network connection, or downloaded assets are required to play.
 
 Download the [Mac and Windows playtest builds](https://github.com/smoock/breakfast-balls/releases/latest). No Godot or Blender installation is needed to play.
 
@@ -8,7 +8,7 @@ Download the [Mac and Windows playtest builds](https://github.com/smoock/breakfa
 
 ## Play
 
-Open `project.godot` in Godot and press **F6** with the main scene open, or **F5** to run the project. Choose 1–4 players, each golfer, Stroke Play or Skins, and a 3-, 9-, or 18-hole round. Three-hole rounds draw three distinct random holes in random order. Nine-hole rounds offer Front 9 (1–9) or Back 9 (10–18). All eight golfers have distinct gameplay stats, shown as five segmented gold bars when choosing a player.
+Open `project.godot` in Godot and press **F6** with the main scene open, or **F5** to run the project. Choose 1–4 players, each golfer, Stroke Play or Skins, and a 3-, 9-, or 18-hole round. For a local three-hole round, choose **Random 3** or **Amen Corner**. The latter plays White Dogwood (11), Golden Bell (12) and Azalea (13) in order. On a phone, open **Set up round** for this choice. Online three-hole rounds still draw three distinct random holes. Nine-hole rounds offer Front 9 (1–9) or Back 9 (10–18). All eight golfers have distinct gameplay stats, shown as five segmented gold bars when choosing a player.
 
 The clubhouse **Settings** menu contains tees, swing-input guidance, sound, Parsec remote play and guest timing. Close it with Done or Escape; closing the Parsec card returns to Settings. Practice stays directly accessible on the home screen.
 
@@ -21,9 +21,18 @@ Parsec requires no game SDK, App ID, submission fee, or game server. It streams 
 - In the gold swing pad, click and hold near the top, pull down for power, then push forward and release. Sideways offset at the bottom sets swing path. The moving meter sets clubface at release; returning off-center adds face error. Power retains the deepest backswing, so a trackpad works too.
 - For straight shots, keep the path centered and release with the face needle in the green center zone. A rightward backswing with a square face draws; a leftward backswing fades. Large face/path mismatches hook or slice; aligned face/path errors push or pull. Curvature is simulated throughout flight, not just applied as a launch-angle change. Putts use face error for starting direction but do not curve aerodynamically.
 - Alternatively, hold Space for power, tap A/D to adjust path, and time release against the same clubface meter. Keyboard shots no longer bypass accuracy.
-- S cycles spin, V shows the whole hole, Tab opens the scorecard, H opens help, and Escape pauses.
+- S cycles spin. V or **Flyover** follows the fairway down to the approach. Use V or **Return** to go back to your shot. On a phone, use **More → Flyover** and **More → Tee view**. Tab opens the scorecard, H opens help, and Escape pauses.
 - Enter continues after a shot or advances from a completed-hole scorecard.
 - On greens, the gold arrow shows the local downhill direction. Adjust aim and power for the break.
+
+### Plan a shot
+
+1. On long par 4s and 5s, the initial driver line follows the fairway at your expected carry. Allow for crosswind and rollout. Choose a club. Open the illustrated yardage book with **M** or tap **Map**. Pick a landing spot to set direction and a starting power. The current club caps the mark at 100%.
+2. Drag the power bar or press **↑ / ↓** to change the mark by one percent. The white tick shows the distance to the pin on the club's stock scale. **Free** or **C** clears the mark. Changing club or wedge style also clears it.
+3. Read the dotted line. It models a clean strike using your golfer, lie, elevation, wind and spin. For an airborne shot, the line ends at first contact with the ground. Leave room for trees, bounce and rollout. For putts it shows break and where the ball would stop if it missed the cup. The putter has finer aim and a close tracking camera.
+4. Start the swing. At the mark, power pauses for 0.9 seconds while the needle keeps moving. Release in the highlighted band for a square face and **PURE** feedback. Your swing path can still shape the shot. Hold too long and power starts climbing again.
+
+On a phone, swipe the fairway to aim and use the arrows for small changes. Hold the gold button to swing. For a draw or fade, move sideways inside the button with a club other than the putter. Slide off to cancel. During a local shot, tap **4×** or press **F** to speed up the flight and roll. Press again to return to normal speed. Online rooms always play at normal speed.
 
 ## Golfer abilities
 
@@ -60,13 +69,21 @@ Verification: `tests/golfer_stats_tests.gd` checks actual carry/roll, specialty 
 
 ## Touch, practice, and tee options
 
-Choose **Keyboard** or **Mouse & Trackpad** in **Settings** or Help. This remembers the guidance in `user://preferences.cfg`; both swing inputs remain available. Mouse/trackpad swings must begin near the top of the gold swing pad with the click held through the drag. Space still builds power continuously and releases against the face meter. All existing timing, rough/sand contact speed, shot shaping, and overswing penalties remain.
+Choose **Keyboard** or **Mouse & Trackpad** in **Settings** or Help. The game saves your guidance preference in `user://preferences.cfg`. Both swing inputs remain available. Start mouse or trackpad swings near the top of the gold pad and hold the click through the drag. In **Free**, Space builds power continuously. Rough and sand still affect contact speed, and overswing penalties apply with any input.
 
 Wedges (PW, GW, SW, LW) now offer **Full / Pitch / Chip** buttons; **X** cycles the shot type before starting a swing. Pitch uses 60% of the club's full carry range, with lofted flight and a softer landing. Chip uses 24%, with lower flight and more rollout. Animation amplitude, flight and range come from the same profiles in `game/data.gd`. These are arcade touch profiles; they retain the single hold-and-release mechanic. Club, spin and shot type cannot change during a charged swing.
 
 Putter range, live estimated roll, travel and cup distance use feet. The full-stroke scale stays fixed during flight and on the result, then updates for the next lie. Airborne shots use yards for both carry and cup distance. Wedges show a lie-adjusted carry estimate while charging. Results report carry and rollout separately (putts report roll), plus the clubface and starting direction. Carry estimates are level-ground baselines; slope, wind, lateral break, hazards, spin and impacts can change the actual shot.
 
-**Short-game practice** starts immediately from the clubhouse: a 24-foot putt, 22-yard chip, and 55-yard pitch on the bunker-free fourteenth. Click a station or press **1 / 2 / 3**. **R** instantly retries, including during flight; Enter or Retry Shot repeats from a result. A retry preserves your club, shot type, spin and aim. Stations have fixed origins and zero wind; no scores, Breakfast Balls, replays or records are awarded. Escape → End round returns to the clubhouse and restores the previous round setup.
+**Short-game practice** uses three fixed shots in calm conditions on the fourteenth. Choose a station with **1 / 2 / 3** or **More** on a phone. Press **R** to retry immediately, even in flight. From a result, choose Retry or press Enter to keep your club, shot type, spin, aim and power mark. Escape → End round restores the previous round setup.
+
+| Station | Bronze | Silver | Gold |
+| --- | --- | --- | --- |
+| 24-foot putt | 6 ft | 3 ft | Sink it |
+| 22-yard chip | 12 ft | 6 ft | 3 ft |
+| 55-yard pitch | 24 ft | 12 ft | 6 ft |
+
+Medals use final distance from the cup. Earn medals on consecutive attempts to build a streak across stations. A miss or penalty breaks the streak. Best distances and longest streak stay on this device in `user://practice_drills.json`. Practice never changes round scores or shared club records.
 
 Choose tees in **Settings**. **Championship** preserves the existing course. **Club tees** move four par-4 starts forward along their current routing: hole 3 is 285 yards (was 350), hole 5 is 420 (495), hole 7 is 395 (450), and hole 14 is 375 (440). Other holes, hazards and greens retain their layout. Tee turf, markers, furniture, lies and the yardage book use the selected tee position. Listed yardages remain longitudinal routing baselines. Pin Challenge always uses championship tees.
 
@@ -102,13 +119,13 @@ Clubface timing now depends on the starting lie for both mouse and keyboard: tee
 
 Revision 5: both mouse and keyboard power continue charging while held, capped at 160%. Beyond 100%, overswing progressively reduces clean contact (up to 39% power loss) and adds face error; the meter and shot result flag the penalty. Waiting just below 100% does not bypass it. Trunks use swept collisions and explicit separation; foliage slows a ball only once per tree per shot. First cut has a 92% carry factor and moderate roll resistance; second cut retains the former rough's 80% factor and heavier resistance.
 
-Tee, fairway, first cut, second cut and green have distinct mowing, color and grain treatments. Sand has distance-filtered rake marks and grain; water has animated ripples, highlights and shallow-edge coloring. The mini-map uses equal X/Z scale, actual fairway boundaries and hazard ellipses, player markers, shot trail, target line, tee-origin 100-yard guides and a 50-yard scale bar.
+Tee, fairway, first cut, second cut and green have distinct mowing, color and grain treatments. Sand has distance-filtered rake marks and grain; water has animated ripples, highlights and shallow-edge coloring. The mini-map uses equal X/Z scale, fairway boundaries, sculpted bunkers, shaped greens and connected water hazards, player markers, shot trail, target line, tee-origin 100-yard guides and a 50-yard scale bar.
 
 Flight/swing revision: the simulation now runs at real time rather than the original 2.4× speed. Full-power airborne shots use a calibrated 6.0-second driver to 4.4-second lob-wedge flight envelope on level ground, with power, lie, spin and elevation changing actual hang time. Carry baselines are preserved; this remains an arcade ballistic model, not a full aerodynamic simulation. The club animates through backswing, downswing, impact and follow-through; the ball launches at 0.85 seconds, and the camera stays at the golfer until 1.65 seconds. An airborne ring, edge pointer, height/time readout and longer trail track the ball.
 
 Players tee off in order, then the farthest unfinished ball plays next. Stroke Play rewards the lowest total. Skins requires at least two players: the unique lowest score wins the hole's pot; tied lows carry the pot forward. An unresolved pot on the final hole expires. Tied final leaders share the win.
 
-Water and out-of-bounds use a simple house rule: one penalty stroke and replay from the previous lie. Each hole caps at par + 5. These are arcade rules, not a complete implementation of tournament golf rules.
+Water costs one stroke. The ball drops on the approach bank when space permits and otherwise returns to its previous safe lie. The stone bridge deck is playable. Out-of-bounds costs one stroke and a replay from the previous lie. Each hole caps at par + 5.
 
 The shared terrain model controls ball bounce, roll, green slope, rough, bunkers, water and bounds. Wind affects airborne balls, trees can deflect shots, and spin changes flight and landing behavior. The cup is deliberately forgiving. Distances vary with elevation, lie, wind and roll; the displayed bag distances are carry baselines. Physics is simplified for accessible play, not a professional golf simulator.
 
@@ -120,7 +137,13 @@ The chart does not specify a 4-hybrid or the three specialty wedges. The 4H uses
 
 ## Course and visual direction
 
-Revision 7 uses the 18 diagram images and yardages in [Today's Golfer's Augusta National course guide](https://www.todays-golfer.com/news-and-events/majors/the-masters/augusta-national-hole-by-hole-course-guide/). Each hole now has separate routing and width profiles, individual bunker groups, water features and elliptical green proportions. The game preserves its fictional hole names. See `game/layouts.gd` for editable values. Diagram interpretation is approximate: elevations remain stylized, distances are longitudinal baselines rather than surveyed centerline lengths, greens do not reproduce every contour, hazards use ellipse unions, and holes are loaded individually rather than arranged geographically on one estate. This is not an exact Augusta replica.
+The routing builds on the project's earlier interpretation of [Today’s Golfer’s Augusta National course guide](https://www.todays-golfer.com/news-and-events/majors/the-masters/augusta-national-hole-by-hole-course-guide/). Each hole now has its botanical name, a nine-point line of play, a width and elevation profile, a contoured green and individual hazard groups. The championship card totals 7,565 yards. The engine measures each distance along the fairway centreline to the centre of the green, so the displayed distance to a particular flag can differ.
+
+The middle of the round takes you down the steep left turn on 10 and past the pond on 11. The diagonal green on 12 demands a longer carry to its right side. The tributary follows the inside of 13 and then crosses in front. The crest on 15 hides the front pond, while the shelf on 16 feeds a ball toward the left side of the green. The drive on 18 starts between two close rows of pines before climbing to a two-tier green.
+
+The design is an unofficial interpretation. The slopes, cup positions, plantings, bridges and shorelines are estimates. Each hole loads separately. The editable values live in `game/layouts.gd`. The ground shader, ball physics and yardage book share the resulting course geometry.
+
+The grass material uses two scales of filtered grain, fine surface relief and mowing patterns specific to the cut. The pine straw texture combines needle colour and height, with the tree positions determining where beds meet the rough. Water uses moving normals, sky reflections and an approximation of reflected treetops from the canopy map. The three azalea colours and masonry bridge have editable Blender sources and single-surface GLB exports. Their generators are `tools/build_azalea_bank.py`, `tools/build_stone_bridge.py` and `tools/paint_pine_straw.py`.
 
 The eight original illustrated portraits appear in the clubhouse and HUD and supply the face atlas for the playable roster. Their generation prompts are in `references/portrait-prompts.md`. The golfers share a skinned Blender model with tailored polos, articulated hands, weighted shoulders and knees, and club-specific heads. The same swing controls drive both the model and club contact. The editable golfer, trees, groundcover and clubhouse are in `game/assets/source_blender/`. Godot loads the portable exports from `game/assets/models/`.
 
@@ -133,6 +156,13 @@ The visual check drives and putts using keyboard input. With a display attached,
 ```sh
 godot --path . --disable-vsync --resolution 1280x800 --audio-driver Dummy \
   --script res://tests/woodland_visual_qa.gd -- --output=/tmp/breakfast-woodland
+```
+
+For 22 repeatable course views and per-view rendering counters, run the following with a display. Append `--holes=12,13,16` to capture just those holes. Use the same renderer and resolution when comparing runs.
+
+```sh
+godot --path . --disable-vsync --fixed-fps 60 --resolution 1280x800 --audio-driver Dummy \
+  --script res://tests/magnolia_visual_qa.gd -- --output="$PWD/test-results/magnolia"
 ```
 
 ### Continuous-surface visual revision

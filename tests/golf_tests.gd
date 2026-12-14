@@ -20,6 +20,12 @@ func start_test_round() -> void:
 
 func simulate() -> void:
 	for frame in range(1600):
+		if game.state=="replay":
+			# Trail sampling now runs on physics ticks, including in these simulations.
+			var skip:=InputEventKey.new()
+			skip.keycode=KEY_ENTER; skip.pressed=true
+			game._input(skip)
+			check(game.state=="result","skip highlight returns to the result")
 		if game.state!="flight": return
 		game._physics_process(1.0/60.0)
 	check(false,"shot settled within bounded physics steps")
@@ -33,7 +39,16 @@ func run() -> void:
 	check(Data.skin_winner([4,5,6,7])==0,"unique low wins skin")
 	check(Data.skin_winner([4,4,5])==-1,"low tie carries skin")
 	check(Data.skin_winner([4,4,3])==2,"later unique lower score beats earlier tie")
-	game=Main.new(); root.add_child(game); game.sound_enabled=false; game.records_enabled=false
+	# Disable playback before _ready starts the clubhouse music.
+	game=Main.new()
+	game.sound_enabled=false
+	game.records_enabled=false
+	root.add_child(game)
+	game.hud._action("trio:1")
+	game.start_round()
+	check(game.round_holes==[10,11,12] and game.hole_index==10,"Amen Corner starts at White Dogwood and plays through Azalea")
+	game.hud._action("trio:0")
+	check(not game.amen_corner,"random trio is still selectable")
 	# Remote timing keeps the original meter but evaluates the state the guest saw.
 	game.remote_timing_enabled=true; game.player_count=2; game.round_length=3
 	game.begin_calibration()
@@ -283,7 +298,7 @@ func run() -> void:
 	check(game.state=="finished" and game.relative_score(0)=="E","back-nine scoring and completion")
 	game.course.build(13); check(game.course.bunkers.is_empty(),"fourteenth has no bunkers")
 	game.course.build(0); check(game.course.center_x(-game.course.length_m)>0,"first hole doglegs right")
-	game.course.build(12); check(game.course.ponds.size()>10,"thirteenth has winding creek")
+	game.course.build(12); check(game.course.creek_points.size()>10 and game.course.lie_at(game.course.ground_point(game.course.green_center.x,20.0-game.course.length_m))=="WATER","thirteenth has winding creek")
 	for i in range(8): check(ResourceLoader.exists("res://game/assets/portraits/golfer-%d.png"%i),"portrait asset exists")
 	game.player_count=2; game.mode=1; game.round_length=3; game.start_round()
 	var chosen: Array=game.round_holes.duplicate()

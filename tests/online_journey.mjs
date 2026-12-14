@@ -93,15 +93,21 @@ try {
   pass('invite link joins a second independent browser and starts a shared round');
 
   await guest.locator('#canvas').focus();
+  await guest.keyboard.press('ArrowDown');
   await guest.keyboard.down('Space');
   await guest.waitForTimeout(600);
   await guest.keyboard.up('Space');
   await guest.keyboard.press('Enter');
   assert.equal((await state(guest)).strokes, 0);
   assert.equal((await state(guest)).keyboard_charge, false);
-  pass('watching player cannot swing or advance someone else’s turn');
+  assert.equal((await state(guest)).planned_power, 0);
+  pass('watching player cannot set power, swing or advance someone else’s turn');
 
   await host.locator('#canvas').focus();
+  await host.keyboard.press('ArrowDown');
+  await wait(host, () => Math.abs(window.__breakfastBallsState.planned_power - 0.99) < 0.001);
+  assert.equal((await state(guest)).planned_power, 0);
+  pass('the golfer can set power without changing the spectator view');
   await host.keyboard.down('Space');
   await wait(host, () => window.__breakfastBallsState?.charge > 0.1);
   await host.locator('#canvas').evaluate(canvas => canvas.blur());
@@ -116,6 +122,9 @@ try {
     await advance(0);
     await settledPair('aim', 1);
     if (hole === 0) {
+      assert.equal((await state(host)).planned_power, 0);
+      assert.equal((await state(guest)).planned_power, 0);
+      pass('the new turn starts with a fresh power choice on both devices');
       const before = await state(guest);
       await guest.reload();
       await wait(guest, () => window.__breakfastBallsState?.online_active && window.__breakfastBallsState?.state === 'aim');

@@ -22,6 +22,8 @@ var last_position := Vector2.ZERO
 var pressed_state := ""
 var drawn_state := ""
 var drawn_player := -1
+var map_card := Rect2()
+var swing_origin := Vector2.ZERO
 
 func _init(owner_hud: Control) -> void:
 	hud = owner_hud
@@ -78,7 +80,19 @@ func draw_hud() -> void:
 				_status("Saving shot…" if game.online.pending else "Waiting for %s" % game.players[game.player_index].tag)
 		"flight":
 			_draw_ball()
-			_status("%s  ·  %s" % ["In flight" if game.in_air else "Rolling", game.shot_distance_text(game.shot_distance)])
+			var message: String = "%s  ·  %s" % ["In flight" if game.in_air else "Rolling", game.shot_distance_text(game.shot_distance)]
+			if game.online.active:
+				_status(message)
+			else:
+				var speed := Rect2(hud.size.x-90,hud.size.y-52,82,44)
+				var travel := Rect2(8,speed.position.y,speed.position.x-14,44)
+				hud.panel(travel,PANEL,10,RULE)
+				hud.center(travel,message,15,PAPER,hud.bold)
+				_button(speed,"1×" if game.fast_flight else "4×  →","speed",game.fast_flight)
+			if not game.impact_pending:
+				var shot := Rect2(8,80,minf(hud.size.x-16,304),27)
+				hud.panel(shot,PANEL,7)
+				hud.center(shot,game.last_shot,12,FOIL,hud.bold)
 		"result": _draw_result()
 
 func _draw_header() -> void:
@@ -108,6 +122,12 @@ func _draw_header() -> void:
 	var stroke: int = player.strokes + (1 if game.state == "aim" else 0)
 	_line(column, "%s · Shot %d · %s" % [player.tag, stroke, game.course.lie_at(game.ball_pos).capitalize()], 12, MUTED, hud.font)
 	if game.state != "aim": return
+	if game.practice_active:
+		var i: int = game.practice_station
+		var goal := Rect2(margin,info.end.y+4,minf(width-16,304),27)
+		hud.panel(goal,PANEL,7)
+		hud.center(goal,"Inside %d ft   ·   Best %s   ·   Streak %d" % [game.drills.radius(i),game.drills.best(i),game.drills.streak],12,FOIL,hud.bold)
+		return
 	var wind := Rect2(margin, info.end.y+4, 83, 25)
 	hud.panel(wind, PANEL, 7)
 	var angle: float = atan2(game.wind.x, -game.wind.y) - game.aim
@@ -116,6 +136,14 @@ func _draw_header() -> void:
 	if game.wind.length() > 0.1: hud._arrow(center-vector, center+vector, FOIL, 1.5)
 	else: hud.draw_circle(center, 2.5, FOIL)
 	_line(Rect2(wind.position+Vector2(26,0), Vector2(56,25)), "%d mph" % roundi(game.wind.length()), 12, PAPER, hud.bold)
+	var callout: String = game.pressure_reason()
+	if game.breakfast_flash>0.0: callout="FRESH BALL"
+	elif callout=="" and game.mode==2: callout="FINISH ON GREEN"
+	elif callout=="" and game.mode==1: callout="POT %d" % game.skin_pot
+	if callout!="":
+		var badge := Rect2(96,84,145,25)
+		hud.panel(badge,PANEL,7)
+		hud.center(badge,callout,11,FOIL,hud.bold)
 
 func _draw_controls() -> void:
 	var width := hud.size.x
@@ -147,33 +175,47 @@ func _draw_controls() -> void:
 			_button(rect, "", "aim:%d" % direction)
 			var point := rect.get_center()
 			hud._arrow(point-Vector2(direction*7,0), point+Vector2(direction*7,0), PAPER, 2)
+	var bar_width := dock_width if compact else minf(width-16,332)
+	var bar := Rect2(8,club.position.y-51,bar_width-62,46)
+	var area := Rect2(0,109,width,maxf(0,bar.position.y-111))
+	targets["aimcourse"] = area
+	if game.club == 13: hud._green_grid(area, false)
+	hud.draw_plan(area)
 	if charging:
 		_draw_meter(swing)
 	else:
-		var hint_width := minf(202, dock_width)
-		var hint := Rect2(8, club.position.y-27, hint_width, 23)
-		hud.panel(hint, PANEL, 6)
-		hud.center(hint, "Swipe fairway or tap arrows to aim", 11, MUTED, hud.font)
+		targets["power"] = bar
+		hud.panel(bar,PANEL,9,RULE)
+		hud.power_ruler(bar)
+		_button(Rect2(bar.end.x+5,bar.position.y,57,46),"Free","free",game.planned_power==0.0,13)
+		if compact and hud.size.y>=570:
+			var hint := Rect2(8,bar.position.y-29,bar_width,24)
+			hud.panel(hint,PANEL,6)
+			var message := "Swipe to aim  ·  Tap the bar to set power"
+			if game.planned_power>0.0: message="Power pauses at %d%%  ·  Release on center" % roundi(game.planned_power*100)
+			hud.center(hint,message,12,MUTED,hud.font)
 	var instruction := "Hold to putt" if game.club == 13 else "Hold to swing"
-	if charging: instruction = "Release" if short_screen else "Release on center"
-	_button(swing, instruction, "swing", true, 14 if short_screen else 17)
-	targets["aimcourse"] = Rect2(0,109,width,maxf(0,club.position.y-139))
-	if game.club == 13: hud._green_grid(targets.aimcourse, false)
+	if charging:
+		instruction = "Release" if short_screen else "Release on center"
+		if game.power_ready(): instruction = "On target  ·  Lift in gold" if compact else "Lift in gold"
+	_button(swing, instruction, "swing", true, 14 if short_screen else 16)
 
 func _draw_meter(swing: Rect2) -> void:
 	var width := maxf(218,swing.size.x)
-	var meter := Rect2(swing.end.x-width,swing.position.y-62,width,58)
+	var meter := Rect2(swing.end.x-width,swing.position.y-72,width,64)
 	hud.panel(meter, PANEL, 9, RULE)
 	var power: float = game.swing_power()
 	_line(Rect2(meter.position+Vector2(10,1),Vector2(76,27)), "%d%%" % roundi(power*100), 19,
 		Color("#ffac8f") if power>1 else FOIL, hud.bold)
 	_line(Rect2(meter.position+Vector2(76,2),Vector2(meter.size.x-80,26)), game.power_distance_text(power), 13, PAPER, hud.font)
-	var rail := Rect2(meter.position+Vector2(13,38),Vector2(meter.size.x-26,5))
+	var rail := Rect2(meter.position+Vector2(13,41),Vector2(meter.size.x-26,5))
 	hud.draw_rect(rail,RULE)
-	var half: float = rail.size.x*0.052/game.contact_error_scale()
+	var half: float = rail.size.x*0.5*game.meter_half_width()
 	hud.draw_rect(Rect2(rail.get_center()-Vector2(half,5), Vector2(half*2,10)),FOIL)
 	var needle: float = rail.get_center().x+rail.size.x*0.5*game.face_meter()
 	hud.draw_line(Vector2(needle,rail.position.y-6),Vector2(needle,rail.end.y+6),PAPER,3,true)
+	if game.path_offset != 0.0:
+		hud.draw_circle(rail.get_center()+Vector2(game.path_offset*rail.size.x*0.5,13),3,FOIL)
 
 func _draw_map() -> void:
 	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color("#091d16cc"))
@@ -184,7 +226,9 @@ func _draw_map() -> void:
 	var scaled := card*scale_factor
 	var origin := Vector2((hud.size.x-scaled.x-(116 if landscape else 0))/2,(hud.size.y-scaled.y-(0 if landscape else 52))/2)
 	hud.draw_set_transform(origin,0,Vector2.ONE*scale_factor)
-	hud.yardage_book.paint(hud,game,Vector2.ZERO)
+	map_card=Rect2(origin,scaled)
+	if game.can_plan(): targets["plan"] = map_card
+	hud.yardage_book.paint(hud,game,Vector2.ZERO,false,true)
 	hud.draw_set_transform(Vector2.ZERO)
 	var close := Rect2(origin.x+scaled.x+10,origin.y,106,46) if landscape else Rect2((hud.size.x-156)/2,origin.y+scaled.y+6,156,46)
 	_button(close, "Close map", "closemap", true)
@@ -273,7 +317,7 @@ func _draw_result() -> void:
 	var inner_width := width-24
 	var x := rect.position.x+12
 	var y := rect.position.y
-	_line(Rect2(x,y+5,inner_width,20), "PRACTICE RESULT" if game.practice_active else "SHOT RESULT",12,FOIL,hud.bold)
+	_line(Rect2(x,y+5,inner_width,20), hud.practice_banner() if game.practice_active else game.last_shot,12,FOIL,hud.bold)
 	# Two lines leave room for the longer hole-out and water-penalty messages.
 	hud.draw_multiline_string(hud.bold, Vector2(x,y+45),game.result_title,
 		HORIZONTAL_ALIGNMENT_LEFT,inner_width,16,2,PAPER)
@@ -289,6 +333,10 @@ func _draw_result() -> void:
 		_button(next,"Play it","continue",true)
 		_button(Rect2(next.end.x+6,next.position.y,inner_width-next.size.x-6,44),"Breakfast Ball","breakfast")
 	else:
+		if game.practice_active:
+			next.size.x = (inner_width-6)*0.48
+			var station: int = (game.practice_station+1)%3
+			_button(Rect2(next.end.x+6,next.position.y,inner_width-next.size.x-6,44),["Putt","Chip","Pitch"][station]+"  →","station:%d" % station)
 		_button(next,"Try again" if game.practice_active else "Continue","continue",true)
 
 func handle_input(event: InputEvent) -> bool:
@@ -331,7 +379,10 @@ func _press(id: int, at: Vector2) -> void:
 	pressed_state = game.state
 	last_position = at
 	if game.state == "aim" and game.can_control_turn():
-		if action == "swing": game.begin_charged_swing()
+		if action == "swing":
+			swing_origin = at
+			game.begin_charged_swing()
+		elif action == "power": hud.set_power_at(targets.power,at.x)
 		elif action == "aimcourse": game.aiming_drag = true
 	hud.queue_redraw()
 
@@ -342,9 +393,14 @@ func _move(id: int, at: Vector2) -> void:
 		return
 	if pressed_action == "swing" and not targets.get("swing",Rect2()).has_point(at):
 		game.cancel_swing_input()
+	elif pressed_action == "power" and targets.has("power"):
+		hud.set_power_at(targets.power,at.x)
+	elif pressed_action == "swing" and game.club!=13:
+		# A small thumb drift should not shape an otherwise straight shot.
+		var dx := at.x-swing_origin.x
+		game.path_offset = signf(dx)*clampf((absf(dx)-12.0)/65.0,0.0,1.0)
 	elif pressed_action == "aimcourse" and game.aiming_drag and game.can_control_turn():
-		game.aim += (at.x-last_position.x)*0.004
-		game._update_marker()
+		game.adjust_aim((at.x-last_position.x)*0.004)
 	last_position = at
 
 func _release(id: int, at: Vector2) -> void:
@@ -357,6 +413,9 @@ func _release(id: int, at: Vector2) -> void:
 			game.release_charged_swing()
 		else: game.cancel_swing_input()
 	elif action == "aimcourse": game.aiming_drag = false
+	elif action == "plan" and allowed: hud.yardage_book.plan_at(game,at,map_card)
+	elif action == "power":
+		if allowed: hud.set_power_at(targets.power,at.x)
 	elif allowed: _activate(action)
 	hud.queue_redraw()
 
@@ -371,9 +430,7 @@ func _activate(action: String) -> void:
 			hud.reading_book = true
 		"closemap", "closebag", "closemore": cancel_input()
 		"aim:-1", "aim:1":
-			if game.state == "aim" and game.can_control_turn():
-				game.aim += deg_to_rad(1.0 if action == "aim:1" else -1.0)
-				game._update_marker()
+			game.adjust_aim(deg_to_rad(1.0 if action == "aim:1" else -1.0))
 		_:
 			if action != "spin" and not action.begins_with("shotstyle:"): sheet = ""
 			hud._action(action)

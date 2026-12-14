@@ -1,6 +1,7 @@
 extends Node3D
 
 const Data = preload("res://game/data.gd")
+const ShotGuide = preload("res://game/shot_guide.gd")
 const Course = preload("res://game/course.gd")
 const Hud = preload("res://game/hud.gd")
 const Character=preload("res://game/character.gd")
@@ -8,11 +9,12 @@ const SharedRecords=preload("res://game/shared_records.gd")
 const PlayerFeedback=preload("res://game/player_feedback.gd")
 const WebBridge=preload("res://game/web_bridge.gd")
 const OnlineSession=preload("res://game/online_session.gd")
+const SwingAudio=preload("res://game/swing_audio.gd")
 const YARD: float = 0.9144
 const ADDRESS_GRIP:=Vector3(0,1.00,-0.42)
 const ADDRESS_SHAFT:=Vector3(0.10,-0.90,-0.66)
 const BALL_RADIUS := 0.075
-const BALL_GROUND_CLEARANCE := 0.22
+const BALL_GROUND_CLEARANCE := Course.BALL_GROUND_CLEARANCE
 var course: Node3D
 var camera: Camera3D
 var sun: DirectionalLight3D
@@ -22,7 +24,7 @@ var ball: MeshInstance3D
 var golfer: Node3D
 var marker: Node3D
 var trajectory: MeshInstance3D
-var audio: AudioStreamPlayer
+var audio: SwingAudio
 var music: AudioStreamPlayer
 var state: String = "menu"
 var previous_state: String = "aim"
@@ -35,6 +37,7 @@ var pending_shot_records: Array = []
 var breakfast_flash: float = 0.0
 var round_length: int = 3
 var nine_side: int = 0
+var amen_corner := false
 var round_holes: Array = []
 var round_position: int = 0
 var roster: Array = [0,1,2,3]
@@ -50,6 +53,7 @@ var tees: int = 0
 var round_tees: int = 0
 var record_tees: int = 0
 var preferences_path: String = "user://preferences.cfg"
+var drills = preload("res://game/practice_drills.gd").new()
 var practice_active: bool = false
 var practice_station: int = 0
 var practice_settings: Dictionary = {}
@@ -83,7 +87,11 @@ var last_shot: String = ""
 var hole_done: bool = false
 var skin_pot: int = 1
 var help_open: bool = false
-var overview: bool = false
+var flyover_time := 0.0
+var overview: bool = false:
+	set(value):
+		if value != overview: flyover_time=0.0
+		overview=value
 var dragging: bool = false
 var aiming_drag: bool = false
 var drag_start := Vector2.ZERO
@@ -108,6 +116,13 @@ var impact_pending: bool = false
 var swing_parts: Array = []
 var flight_gravity: float = 9.81
 var swing_clock: float = 0.0
+# Zero preserves continuous charging. A chosen power gives one beat for contact.
+var planned_power := 0.0
+var preview: Dictionary = {}
+var fast_flight := false
+const POWER_RATE := 0.55
+const CONTACT_BEAT := 0.9
+const PURE_CONTACT := 0.16
 var path_offset: float = 0.0
 var curve_rate: float = 0.0
 var shot_shape: String = "STRAIGHT"
@@ -159,10 +174,12 @@ func begin_charged_swing() -> void:
 
 func release_charged_swing() -> void:
 	if keyboard_charge and state == "aim" and not help_open:
-		shoot(maxf(charge,0.04),evaluated_face_meter(),path_offset)
+		shoot(maxf(swing_power(),0.04),evaluated_face_meter(),path_offset)
 
 func cancel_swing_input() -> void:
-	if hud != null and hud.mobile_play != null: hud.mobile_play.release_pointer()
+	if hud != null:
+		hud.setting_power = false
+		if hud.mobile_play != null: hud.mobile_play.release_pointer()
 	# A release after an overlay or focus change must never complete an old swing.
 	dragging=false; keyboard_charge=false; aiming_drag=false
 	charge=0.0; pull=0.0; swing_clock=0.0; full_power_hold=0.0; path_offset=0.0
@@ -197,7 +214,45 @@ func _notification(what: int) -> void:
 		pause_play(true)
 
 func swing_power() -> float:
-	return charge if keyboard_charge else minf(1.6,maxf(pull+full_power_hold*0.4,swing_clock*0.55))
+	var raw := charge if keyboard_charge else minf(1.6,maxf(pull+full_power_hold*0.4,swing_clock*POWER_RATE))
+	if planned_power == 0.0 or raw < planned_power:
+		return raw
+	# A mouse can pull ahead of the clock. All inputs resume charging after
+	# the same deadline, so waiting forever still results in an overswing.
+	return clampf((swing_clock-CONTACT_BEAT)*POWER_RATE,planned_power,1.6)
+
+func power_ready() -> bool:
+	return (keyboard_charge or dragging) and planned_power > 0.0 and is_equal_approx(swing_power(), planned_power)
+
+func meter_half_width() -> float:
+	return (PURE_CONTACT if power_ready() else 0.104) / contact_error_scale()
+
+func preview_power() -> float:
+	return planned_power if planned_power > 0.0 else 1.0
+
+func preview_distance_text() -> String:
+	if preview.is_empty(): return ""
+	var offset: Vector3 = preview.target - ball_pos
+	var yards := Vector2(offset.x,offset.z).length()/YARD
+	return shot_distance_text(yards) if club == 13 or yards < 30.0 else "%d yd" % roundi(yards)
+
+func can_plan() -> bool:
+	return state == "aim" and can_control_turn() and not (dragging or keyboard_charge or help_open or player_feedback.visible)
+
+func plan_power(value: float) -> void:
+	if not can_plan(): return
+	planned_power = 0.0 if value <= 0.0 else snappedf(clampf(value,0.04,1.0),0.01)
+	_update_marker()
+
+func plan_at(world_xz: Vector2) -> void:
+	if not can_plan(): return
+	var offset := world_xz - Vector2(ball_pos.x,ball_pos.z)
+	if offset.length() < 0.1: return
+	aim = atan2(offset.x,-offset.y)
+	# Pick a level-ground distance. Players still read the wind, release,
+	# rollout and green break, and decide when to club up.
+	var full := club_range()*YARD*(1.0 if club==13 else lie_factor())
+	plan_power(offset.length()/full)
 
 func set_input_style(value: int) -> void:
 	input_style=clampi(value,0,1)
@@ -216,12 +271,14 @@ func style_index() -> int:
 
 func select_club(value: int) -> void:
 	if not can_control_turn() or state!="aim" or dragging or keyboard_charge: return
+	planned_power=0.0
 	club=clampi(value,0,13)
 	if club<9 or club==13: shot_style=0
 	_update_marker()
 
 func set_shot_style(value: int) -> void:
 	if not can_control_turn() or state!="aim" or dragging or keyboard_charge or club<9 or club==13: return
+	planned_power=0.0
 	shot_style=clampi(value,0,2)
 	_update_marker()
 
@@ -232,8 +289,7 @@ func range_text() -> String:
 	return "Full stroke: %s"%shot_distance_text(club_range()) if club==13 else "%s carry: %d yd"%[Data.SHOT_STYLES[style_index()].name,roundi(club_range()*lie_factor())]
 
 func power_distance_text(power: float) -> String:
-	var excess: float=clampf(power-1.0,0,0.6)
-	var effective: float=minf(power,1.0)*(1.0-excess*0.65)
+	var effective := ShotGuide.contact_power(power)
 	return "Est. %s: %s"%["roll" if club==13 else "carry",shot_distance_text(club_range()*effective*(1.0 if club==13 else lie_factor()))]
 
 func shot_feedback() -> String:
@@ -262,9 +318,10 @@ func record_book(value: int=-1) -> Dictionary:
 func start_practice() -> void:
 	if online.active or practice_active: return
 	practice_settings={"mode":mode,"player_count":player_count,"round_length":round_length,"nine_side":nine_side,"remote":remote_timing_enabled}
-	practice_active=true; mode=0; player_count=1; round_length=9; nine_side=1; remote_timing_enabled=false
+	drills.load_bests()
+	drills.begin()
+	practice_active=true; mode=0; player_count=1; round_length=1; remote_timing_enabled=false
 	start_round()
-	hole_index=13; round_holes=[13]; round_length=1; start_hole()
 	set_practice_station(0)
 
 func set_practice_station(value: int) -> void:
@@ -276,13 +333,13 @@ func set_practice_station(value: int) -> void:
 
 func retry_practice(keep_setup: bool=true) -> void:
 	if not practice_active or help_open or state=="pause": return
-	var saved: Array=[club,shot_style,spin,aim]
+	var saved: Array=[club,shot_style,spin,aim,planned_power]
 	players[0].pos=practice_origin; players[0].strokes=0; players[0].done=false
 	wind=Vector2.ZERO; velocity=Vector3.ZERO; replay_path.clear()
 	breakfast_offer=false; pending_shot_records.clear(); result_title=""; result_detail=""; last_shot=""
 	_prepare_turn()
 	if keep_setup:
-		club=saved[0]; shot_style=saved[1]; spin=saved[2]; aim=saved[3]
+		club=saved[0]; shot_style=saved[1]; spin=saved[2]; aim=saved[3]; planned_power=saved[4]
 	else:
 		club=[13,9,10][practice_station]; shot_style=[0,2,1][practice_station]
 	_align_golfer(); _update_marker(); _update_camera(1,true)
@@ -501,7 +558,7 @@ func _ready() -> void:
 	var layer:=CanvasLayer.new(); add_child(layer)
 	hud=Hud.new(); hud.game=self; layer.add_child(hud)
 	player_feedback=PlayerFeedback.new(); player_feedback.game=self; layer.add_child(player_feedback)
-	audio=AudioStreamPlayer.new(); add_child(audio)
+	audio=SwingAudio.new(); add_child(audio)
 	music=AudioStreamPlayer.new(); music.name="CourseMusic"; music.volume_db=-21.0; add_child(music)
 	_load_leaderboard()
 	shared_records=SharedRecords.new(); shared_records.game=self; add_child(shared_records)
@@ -720,9 +777,7 @@ func _sync_ball_visual(simulation_step:=false) -> void:
 	# The simulation stores rolling centres at a fixed clearance. Rest the
 	# rendered cover on the same ground while keeping scores and snapshots stable.
 	var center:=ball_pos+Vector3.UP*(BALL_RADIUS-BALL_GROUND_CLEARANCE)
-	if ball_pos.is_equal_approx(course.tee):
-		center.y=course.tee.y-Course.TEE_CLEARANCE+Course.PEG_HEIGHT+BALL_RADIUS
-	elif not simulation_step:
+	if not simulation_step:
 		# Replays interpolate between samples; restored and authored lies can be
 		# below the regular rolling clearance. A normal physics step already clamps it.
 		center.y=maxf(center.y,course.height_at(center.x,center.z)+BALL_RADIUS)
@@ -744,7 +799,10 @@ func start_round() -> void:
 	players.clear(); hole_index=0; player_index=0; skin_pot=1; last_shot=""; help_open=false; record_notice=""
 	breakfast_offer=false; pending_shot_records.clear(); breakfast_flash=0.0
 	if mode==CLOSEST_TO_PIN: round_length=3
-	round_holes=CHALLENGE_HOLES.duplicate() if mode==CLOSEST_TO_PIN else select_round_holes(round_length,nine_side)
+	if practice_active: round_holes=[13]
+	elif mode==CLOSEST_TO_PIN: round_holes=CHALLENGE_HOLES.duplicate()
+	elif round_length==3 and amen_corner and not online.active: round_holes=[10,11,12]
+	else: round_holes=select_round_holes(round_length,nine_side)
 	round_position=0; hole_index=round_holes[0]
 	if mode==1 and player_count<2: player_count=2
 	for i in range(player_count):
@@ -777,11 +835,18 @@ func _prepare_turn() -> void:
 	last_safe=ball_pos
 	_sync_ball_visual()
 	ball.visible=true
-	var direction: Vector3=course.pin-ball_pos
-	aim=atan2(direction.x,-direction.z)
+	planned_power = 0.0
 	shot_style=0
 	club=_recommended_club()
+	# Use the shortest useful wedge scale on approaches, retaining loft in sand.
+	if club >= 9 and club <= 12:
+		var stock := club_range()*lie_factor()
+		if distance_to_pin() <= stock*Data.SHOT_STYLES[2].range and course.lie_at(ball_pos)!="BUNKER":
+			shot_style=2
+		elif distance_to_pin() <= stock*Data.SHOT_STYLES[1].range:
+			shot_style=1
 	spin=0; focus_paused=false
+	_set_initial_aim()
 	cancel_swing_input()
 	trail.clear(); _draw_trail(); _build_golfer()
 	impact_pending=false
@@ -789,12 +854,28 @@ func _prepare_turn() -> void:
 	_update_camera(1.0,true)
 	_update_marker()
 
+func _set_initial_aim() -> void:
+	var pin: Vector3 = course.pin - ball_pos
+	aim = atan2(pin.x, -pin.z)
+	if practice_active or club != 0 or Data.HOLES[hole_index][1] == 3 or not ball_pos.is_equal_approx(course.tee):
+		return
+	# Keep the flag in play on drivable par 4s, allowing 10% for rollout.
+	var carry := club_range() * YARD
+	if Vector2(pin.x, pin.z).length() <= carry * 1.1:
+		return
+	var carry_z := ball_pos.z - carry
+	aim = atan2(course.center_x(carry_z) - ball_pos.x, ball_pos.z - carry_z)
+	# Refine the landing row on uphill and downhill drives. Leave crosswind,
+	# release and rollout to the golfer.
+	var landing: Vector3 = ShotGuide.predict(self).target
+	aim = atan2(course.center_x(landing.z) - ball_pos.x, ball_pos.z - landing.z)
+
 func distance_to_pin() -> float:
 	return Vector2(ball_pos.x-course.pin.x,ball_pos.z-course.pin.z).length()/YARD
 
 func _recommended_club() -> int:
 	var dist: float=distance_to_pin()
-	if course.lie_at(ball_pos)=="GREEN" or dist<10: return 13
+	if course.lie_at(ball_pos)=="GREEN" or (dist<10 and course.lie_at(ball_pos)!="BUNKER"): return 13
 	if course.lie_at(ball_pos)=="BUNKER" and dist<100: return 11
 	for i in range(12,-1,-1):
 		if Data.golfer_carry(active_golfer(),i)*lie_factor(i) >= dist*0.97: return i
@@ -838,6 +919,7 @@ func contact_error_scale() -> float:
 func roll_resistance(lie: String) -> float:
 	match lie:
 		"GREEN": return 1.3
+		"BRIDGE": return 1.6
 		"FIRST CUT": return 3.5
 		"SECOND CUT": return 5.0
 		"BUNKER": return 9.0
@@ -870,12 +952,27 @@ func contact_difficulty() -> float:
 func aim_direction() -> Vector3:
 	return Vector3(sin(aim),0,-cos(aim))
 
+func adjust_aim(angle: float) -> void:
+	if not can_plan(): return
+	# A single adjustment on a long green should move the line by inches.
+	aim += angle * (0.25 if club == 13 else 1.0)
+	_update_marker()
+
 func _update_marker() -> void:
-	if state=="aim": _align_golfer()
-	var p: Vector3=ball_pos+aim_direction()*club_range()*YARD*(1.0 if club==13 else lie_factor())
-	p.y=course.height_at(p.x,p.z)+0.45
-	marker.position=p
-	marker.scale=Vector3.ONE*(0.3 if club==13 else 1.0)
+	if state != "aim": return
+	_align_golfer()
+	preview = ShotGuide.predict(self,preview_power())
+	marker.position = preview.target
+	marker.scale = Vector3.ONE*(0.3 if club == 13 else 1.0)
+
+func change_spin() -> void:
+	if not can_plan(): return
+	spin=(spin+2)%3-1
+	_update_marker()
+
+func toggle_speed() -> void:
+	if state == "flight" and not online.active and not help_open:
+		fast_flight = not fast_flight
 
 func change_club(delta: int) -> void:
 	select_club(club+delta)
@@ -888,64 +985,73 @@ func shoot(power: float, error: float=0.0, path: float=0.0) -> void:
 	shot_range=club_range()
 	var requested_power: float=power
 	var excess: float=clampf(power-1.0,0,0.6)
-	power=minf(power,1.0)*(1.0-excess*0.65)
+	power=ShotGuide.contact_power(power)
 	# Forgiveness changes face deviation, never adds random spread or fixes aim.
 	# Apply before overswing so specialists still pay the full overswing penalty.
 	error*=contact_error_scale()
+	# During the hold, the highlighted band guarantees a square face. Ease
+	# just outside it so a near miss does not suddenly veer off the line.
+	var pure := power_ready() and absf(error) <= PURE_CONTACT
+	if power_ready():
+		error *= smoothstep(PURE_CONTACT, PURE_CONTACT*2.0, absf(error))
 	error=clampf(error+excess*(0.6+0.4*sin((swing_clock-player_timing_offset())*9.0)),-1,1)
 	tree_hits.clear()
 	players[player_index].strokes+=1
-	shot_origin=ball_pos; last_safe=ball_pos; trail.clear(); trail.append(shot_origin); bounced=false; shot_time=0; shot_distance=0
+	shot_origin=ball_pos; last_safe=ball_pos; trail_tick=0.0; trail.clear(); trail.append(shot_origin); bounced=false; shot_time=0; shot_distance=0
 	shot_carry=0; shot_roll=0; shot_landed=club==13; shot_face=error; shot_start_angle=error*0.14+path*0.045
 	shot_quality=clampf(1.0-absf(error)*2,0,1)
 	var shot_aim: float=aim+error*0.14+path*0.045
 	curve_rate=(error-path)*0.065 if club!=13 else 0.0
 	shot_shape=shape_name(error,path)
 	var dir:=Vector3(sin(shot_aim),0,-cos(shot_aim))
-	var distance: float=club_range()*YARD*clampf(power,0.015,1.08)
-	if club==13:
-		velocity=dir*putt_launch_speed(distance,dir)
-		in_air=false
-	else:
-		distance*=lie_factor()
-		# Time-of-flight envelope preserves stock carry while making the arc readable.
-		# Gameplay calibration, not a full aerodynamic lift/drag solver.
-		var base_hang: float=lerpf(6.0,4.4,float(club)/12.0) if style_index()==0 else Data.SHOT_STYLES[style_index()].hang
-		var hang: float=base_hang*sqrt(clampf(power,0.015,1.08))
-		hang*=sqrt(lie_factor())*(1.0+spin*0.06)
-		velocity=dir*(distance/hang)+Vector3.UP*(flight_gravity*hang*0.5)
-		in_air=true
+	velocity=ShotGuide.launch_velocity(self,dir,power)
+	in_air=club!=13
+	fast_flight=false
 	state="flight"; dragging=false; keyboard_charge=false; overview=false
 	swing_elapsed=0; impact_pending=true
 	stroke_extent=_extent_from_launch()
-	last_shot="%d%% POWER  ·  %s" % [int(power*100),shot_shape]
+	last_shot="%d%% POWER  ·  %s" % [roundi(power*100),shot_shape]
+	if pure: last_shot += "  ·  PURE"
 	if excess>0: last_shot="OVERSWING %d%% · %d%% CONTACT · %s"%[roundi(requested_power*100),roundi(power*100),shot_shape]
 	if online.active: online.publish("shot")
 
 func _physics_process(delta: float) -> void:
 	if state!="flight": return
 	if online.active and online.pending: return
+	# Extra fixed ticks preserve cup checks, bounces and hazard crossings.
+	var ticks := 4 if fast_flight and not online.active and not impact_pending else 1
+	var new_sample := false
+	for i in range(ticks):
+		_step_flight(delta)
+		if state != "flight": break
+		trail_tick+=delta
+		if trail_tick>0.04:
+			new_sample=true; trail_tick=0; trail.append(ball_pos)
+			if trail.size()>240: trail.pop_front()
+	if new_sample: _draw_trail()
+
+func _step_flight(delta: float) -> void:
+	const SWISH_TIME := IMPACT_TIME-SwingAudio.SWISH_LEAD
+	if sound_enabled and impact_pending and club!=13 and swing_elapsed<SWISH_TIME and swing_elapsed+delta>=SWISH_TIME:
+		audio.swish(velocity.length())
 	swing_elapsed+=delta
 	_animate_stroke(swing_elapsed)
 	if impact_pending:
 		if swing_elapsed<IMPACT_TIME: return
 		impact_pending=false
-		_tone(430 if club==13 else 180,0.1,0.15)
+		if sound_enabled: audio.strike(club,velocity.length(),shot_quality,course.lie_at(shot_origin))
 	# Fixed substeps keep fast drives and cup crossings stable on slow frames.
-	var dt: float=delta/4.0
-	for sub in range(4):
+	var dt: float=delta/ShotGuide.SUBSTEPS
+	for sub in range(ShotGuide.SUBSTEPS):
 		if state!="flight": break
 		shot_time+=dt
 		var old:=ball_pos
-		var ground: float=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
 		if in_air:
 			var horizontal:=Vector3(velocity.x,0,velocity.z).rotated(Vector3.UP,-curve_rate*dt)
 			velocity.x=horizontal.x; velocity.z=horizontal.z
-			velocity.y-=flight_gravity*dt
-			velocity.x+=wind.x*0.045*dt
-			velocity.z+=wind.y*0.045*dt
+			velocity+=ShotGuide.flight_acceleration(wind,flight_gravity)*dt
 			ball_pos+=velocity*dt
-			ground=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
+			var ground: float=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
 			_resolve_trees(old)
 			_track_shot_segment(old)
 			if ball_pos.y<=ground:
@@ -953,6 +1059,7 @@ func _physics_process(delta: float) -> void:
 				ball_pos.y=ground
 				var lie: String=course.lie_at(ball_pos)
 				if lie in ["WATER","OUT OF BOUNDS"]: _penalty(lie); break
+				if sound_enabled: audio.land(lie,absf(velocity.y))
 				if not bounced and club<9 and lie!="BUNKER" and absf(velocity.y)>5:
 					velocity.y=absf(velocity.y)*0.16
 					velocity.x*=0.32; velocity.z*=0.32; bounced=true
@@ -965,10 +1072,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			var lie: String=course.lie_at(ball_pos)
 			if lie in ["WATER","OUT OF BOUNDS"]: _penalty(lie); break
-			var friction: float=roll_resistance(lie)
-			var gradient:=Vector3((course.height_at(ball_pos.x+0.3,ball_pos.z)-course.height_at(ball_pos.x-0.3,ball_pos.z))/0.6,0,(course.height_at(ball_pos.x,ball_pos.z+0.3)-course.height_at(ball_pos.x,ball_pos.z-0.3))/0.6)
-			velocity-=gradient*9.81*dt*0.7
-			velocity=velocity.move_toward(Vector3.ZERO,friction*dt)
+			velocity=ShotGuide.roll_velocity(course,ball_pos,velocity,roll_resistance(lie),dt)
 			ball_pos+=velocity*dt
 			ball_pos.y=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
 			_resolve_trees(old)
@@ -976,21 +1080,27 @@ func _physics_process(delta: float) -> void:
 			var a:=Vector2(old.x,old.z); var b:=Vector2(ball_pos.x,ball_pos.z); var cup:=Vector2(course.pin.x,course.pin.z)
 			var closest: Vector2=Geometry2D.get_closest_point_to_segment(cup,a,b)
 			if closest.distance_to(cup)<0.65 and velocity.length()<5.0: _sink(); break
-			if velocity.length()<0.13: _finish_shot(); break
+			if velocity.length()<ShotGuide.STOP_SPEED: _finish_shot(); break
 		shot_distance=Vector2(ball_pos.x-shot_origin.x,ball_pos.z-shot_origin.z).length()/YARD
 		if shot_time>30: _finish_shot(); break
 	_sync_ball_visual(state=="flight")
 
 func _resolve_trees(old: Vector3) -> void:
+	const CANOPY_RADIUS: float=3.5
+	var a:=Vector2(old.x,old.z)
+	var b:=Vector2(ball_pos.x,ball_pos.z)
+	# Terrain height is expensive on the creek hole. Reject distant trees
+	# before sampling it, keeping the entire swept path for fast shots.
+	var bounds:=Rect2(a,Vector2.ZERO).expand(b).grow(CANOPY_RADIUS)
 	for i in range(course.trees.size()):
 		var tree: Vector3=course.trees[i]
+		var center:=Vector2(tree.x,tree.z)
+		if not bounds.has_point(center): continue
 		var base: float=course.height_at(tree.x,tree.z)
 		var height: float=(tree.y-base)*2.0
-		var center:=Vector2(tree.x,tree.z)
-		var a:=Vector2(old.x,old.z); var b:=Vector2(ball_pos.x,ball_pos.z)
 		if ball_pos.y>base+height or ball_pos.y<base: continue
 		if ball_pos.y>base+height*0.48:
-			if b.distance_to(center)<3.5 and not tree_hits.has(i):
+			if b.distance_to(center)<CANOPY_RADIUS and not tree_hits.has(i):
 				velocity*=0.72; tree_hits[i]=true
 			continue
 		# Swept trunk collision, including an escape path from an overlapping lie.
@@ -1015,6 +1125,8 @@ func _resolve_trees(old: Vector3) -> void:
 			# Keep already-outward travel instead of dragging it back into the trunk.
 			if a.distance_to(center)<radius and (b-center).dot(normal)>radius: separated=b
 			ball_pos.x=separated.x; ball_pos.z=separated.y
+			b=separated
+			bounds=Rect2(a,Vector2.ZERO).expand(b).grow(CANOPY_RADIUS)
 
 func _water_drop() -> Vector3:
 	# Walk back toward the shot's origin using the same pond/creek data as physics.
@@ -1032,6 +1144,7 @@ func _water_drop() -> Vector3:
 	return last_safe
 
 func _penalty(reason: String) -> void:
+	if sound_enabled and reason=="WATER": audio.splash()
 	if mode==CLOSEST_TO_PIN:
 		_finish_challenge_shot(false,reason)
 		return
@@ -1042,19 +1155,18 @@ func _penalty(reason: String) -> void:
 	_finish_shot(reason+" · +1 PENALTY", shot_comment("PENALTY")+" · "+relief)
 
 func _sink() -> void:
+	if sound_enabled: audio.sink(practice_active or players[player_index].strokes<=Data.HOLES[hole_index][1])
 	if practice_active:
-		ball_pos=course.pin; _sync_ball_visual(); ball.visible=false; _finish_shot("IN THE CUP!", "Same shot, fresh ball. Enter or R to retry."); return
+		ball_pos=course.pin; _sync_ball_visual(); ball.visible=false; _finish_shot("IN THE CUP!", shot_measurements()+" · Right in the cup."); return
 	ball_pos=course.pin; _sync_ball_visual(); ball.visible=false; velocity=Vector3.ZERO
 	if mode==CLOSEST_TO_PIN:
 		_finish_challenge_shot(true)
-		_tone(880,0.35,0.15)
 		_begin_replay("BULLSEYE · 100 POINTS")
 		return
 	players[player_index].done=true
 	result_title=Data.score_name(players[player_index].strokes,Data.HOLES[hole_index][1])
 	result_detail="%d strokes · %s" % [players[player_index].strokes,shot_comment("HOLED")]
 	state="result"; result_time=0; trail.append(ball_pos)
-	_tone(880,0.35,0.15)
 	var par: int=Data.HOLES[hole_index][1]
 	var origin_yards: float=Vector2(shot_origin.x-course.pin.x,shot_origin.z-course.pin.z).length()/YARD
 	var reason: String=""
@@ -1073,6 +1185,12 @@ func _finish_shot(title: String="", detail: String="") -> void:
 		return
 	velocity=Vector3.ZERO
 	players[player_index].pos=ball_pos
+	if practice_active:
+		var feet := distance_to_pin()*3.0
+		drills.record(practice_station,feet,not ball.visible,players[0].strokes>1,records_enabled)
+		if title.is_empty():
+			title=drills.finish_label(shot_origin, course.pin, ball_pos, feet)
+			detail="%s · %s" % [shot_measurements(), drills.next_goal(practice_station,feet)]
 	if not practice_active and players[player_index].strokes>=Data.HOLES[hole_index][1]+5:
 		players[player_index].done=true
 		title="PICKUP · BREAKFAST IS WAITING"
@@ -1174,17 +1292,7 @@ func take_breakfast_ball() -> void:
 	last_shot="FRESH EGG. FRESH START."
 	_prepare_turn()
 	breakfast_flash=2.8
-	# A short, noisy crack with a bright tail; generated locally like the swing audio.
-	if sound_enabled:
-		var stream:=AudioStreamWAV.new()
-		stream.format=AudioStreamWAV.FORMAT_16_BITS; stream.mix_rate=22050
-		var bytes:=PackedByteArray(); bytes.resize(6615*2)
-		var rng:=RandomNumberGenerator.new(); rng.seed=843
-		for i in range(6615):
-			var t: float=float(i)/22050.0
-			var sample: float=rng.randf_range(-1,1)*exp(-t*65)*0.3+sin(t*TAU*1046)*exp(-t*18)*0.1
-			bytes.encode_s16(i*2,int(sample*32767))
-		stream.data=bytes; audio.stream=stream; audio.play()
+	if sound_enabled: audio.crack()
 	if online.active: online.publish("breakfast")
 
 func _commit_shot_records() -> void:
@@ -1289,6 +1397,12 @@ func winners_text() -> String:
 		elif score==best: names.append(Data.GOLFERS[players[i].golfer][0])
 	return (" & ".join(names))+ (" share the honors." if names.size()>1 else " takes the clubhouse!")
 
+func end_replay() -> void:
+	if state!="replay": return
+	ball_pos=replay_end_position; _sync_ball_visual()
+	ball.visible=not players[player_index].challenge_shot.get("holed",false) if mode==CLOSEST_TO_PIN else not players[player_index].done
+	state=replay_return_state; result_time=0
+
 func _process(delta: float) -> void:
 	total_time+=delta
 	if state=="aim" and not help_open: breakfast_flash=maxf(0.0,breakfast_flash-delta)
@@ -1303,26 +1417,18 @@ func _process(delta: float) -> void:
 		if replay_path.size()>1:
 			ball_pos=replay_path[index].lerp(replay_path[index+1],at-index)
 			_sync_ball_visual()
-		if progress>=1.0:
-			ball_pos=replay_end_position; _sync_ball_visual()
-			ball.visible=not players[player_index].challenge_shot.get("holed",false) if mode==CLOSEST_TO_PIN else not players[player_index].done
-			state=replay_return_state; result_time=0
+		if progress>=1.0: end_replay()
 	if (dragging or keyboard_charge) and state=="aim" and not help_open: swing_clock+=delta
 	if state=="result": result_time+=delta
-	if keyboard_charge and state=="aim" and not help_open: charge=minf(charge+delta*0.55,1.6)
+	if keyboard_charge and state=="aim" and not help_open: charge=minf(charge+delta*POWER_RATE,1.6)
 	if dragging and state=="aim" and not help_open and pull>=1.0: full_power_hold+=delta
 	if state=="aim" and not help_open and can_control_turn() and not player_feedback.visible and not hud.reading_book and (hud.mobile_play == null or not hud.mobile_play.modal_open()):
 		var axis: float=Input.get_axis("ui_left","ui_right")
-		if axis!=0: aim+=axis*delta*0.55; _update_marker()
+		if axis!=0: adjust_aim(axis*minf(delta,0.05)*0.55)
 	_update_camera(delta)
-	marker.visible=state=="aim" and not help_open
+	# The projected target replaces the stock carry ring for planned shots.
+	marker.visible=state=="aim" and not help_open and club!=13 and planned_power==0.0 and not overview
 	golfer.visible=state in ["aim","flight","result"]
-	if state=="flight":
-		trail_tick+=delta
-		if trail_tick>0.04:
-			trail_tick=0; trail.append(ball_pos)
-			if trail.size()>240: trail.pop_front()
-			_draw_trail()
 	hud.queue_redraw()
 	if qa_mode:
 		qa_elapsed+=delta
@@ -1346,7 +1452,21 @@ func _update_camera(delta: float, instant: bool=false) -> void:
 	if state=="menu":
 		target=course.ground_point(course.center_x(-course.length_m*0.7),-course.length_m*0.7,0)
 		pos=target+Vector3(115+sin(total_time*0.035)*12,95,140)
-	elif overview or state in ["scorecard","finished"]:
+	elif overview and state=="aim":
+		# Rise to show the routing, follow the bends and settle above the last
+		# carry. This is a local camera move, including for online spectators.
+		var span: float = course.length_m + course.tee.z
+		var duration := clampf(span/74.0,3.4,6.2)
+		flyover_time = minf(flyover_time+delta,duration+1.0)
+		var travel := smoothstep(0.85,duration+0.85,flyover_time)
+		var portrait := get_viewport().get_visible_rect().size.aspect() < 0.9
+		var setback := 83.0 if portrait else 49.0
+		var z := lerpf(course.tee.z+span*0.16,-course.length_m+setback,travel)
+		var lift := lerpf(span*0.54,16.5 if portrait else 10.5,travel)
+		pos = course.ground_point(course.center_x(z),z,lift)
+		var ahead := lerpf(course.tee.z-span*0.52,-course.length_m+6.0,travel)
+		target = course.ground_point(course.center_x(ahead),ahead,0.6)
+	elif state in ["scorecard","finished"]:
 		target=course.ground_point(course.center_x(-course.length_m*0.5),-course.length_m*0.5,0)
 		pos=target+Vector3(75,course.length_m*0.75,course.length_m*0.6)
 	elif state=="replay":
@@ -1356,6 +1476,16 @@ func _update_camera(delta: float, instant: bool=false) -> void:
 		var side:=Vector3(-travel.z,0,travel.x)
 		target=ball_pos+travel*4.0
 		pos=ball_pos-travel*15.0+side*sin(replay_time*1.4)*6.0+Vector3.UP*(7.5+maxf(0,ball_pos.y-course.height_at(ball_pos.x,ball_pos.z))*0.16)
+	elif state=="flight" and club==13:
+		# Glide out of address into a close view of the roll. Keep the cup
+		# in the frame on near misses without swinging around as we pass it.
+		var follow := smoothstep(0.12,1.45,shot_time)
+		var forward := aim_direction()
+		var address := shot_origin+forward
+		address.y=course.height_at(address.x,address.z)+0.4
+		var roll: Vector3 = ball_pos+(course.pin-ball_pos).limit_length(2.0)*0.4
+		target=address.lerp(roll,follow)
+		pos=(shot_origin-forward*10.0+Vector3.UP*8.0).lerp(ball_pos-forward*4.1+Vector3.UP*3.4,follow)
 	elif state=="flight" and swing_elapsed>1.65:
 		target=ball_pos+aim_direction()*9
 		pos=ball_pos-aim_direction()*28+Vector3(0,15,0)
@@ -1415,15 +1545,14 @@ func _input(event: InputEvent) -> void:
 			if event.keycode in [KEY_ESCAPE,KEY_ENTER]: state="menu"
 			return
 		if state=="replay" and event.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_SPACE]:
-			ball_pos=replay_end_position; _sync_ball_visual()
-			ball.visible=not players[player_index].challenge_shot.get("holed",false) if mode==CLOSEST_TO_PIN else not players[player_index].done
-			state=replay_return_state; result_time=0; return
+			end_replay(); return
 		if event.keycode==KEY_H:
 			help_open=not help_open; cancel_swing_input(); return
 		if help_open and event.keycode!=KEY_ESCAPE: return
 		if practice_active and state in ["aim","flight","result"]:
 			if event.keycode==KEY_R: retry_practice(); return
 			if event.keycode in [KEY_1,KEY_2,KEY_3]: set_practice_station(event.keycode-KEY_1); return
+		if event.keycode==KEY_F and state=="flight": toggle_speed(); return
 		if event.keycode==KEY_B and state=="result": take_breakfast_ball(); return
 		if event.keycode==KEY_ESCAPE:
 			if help_open: help_open=false
@@ -1439,7 +1568,10 @@ func _input(event: InputEvent) -> void:
 			if event.keycode==KEY_Q: change_club(-1)
 			if event.keycode==KEY_E: change_club(1)
 			if event.keycode==KEY_V: overview=not overview
-			if event.keycode==KEY_S and not dragging and not keyboard_charge: spin=(spin+2)%3-1
+			if event.keycode==KEY_S: change_spin()
+			if event.keycode==KEY_UP: plan_power(preview_power()+0.01)
+			if event.keycode==KEY_DOWN: plan_power(maxf(0.04,preview_power()-0.01))
+			if event.keycode==KEY_C: plan_power(0.0)
 			if event.keycode==KEY_X: set_shot_style((style_index()+1)%3)
 			if event.keycode==KEY_TAB and not practice_active:
 				cancel_swing_input(); score_return=state; state="scorecard"
@@ -1469,18 +1601,9 @@ func _input(event: InputEvent) -> void:
 			drag_current=event.position; peak_y=maxf(peak_y,event.position.y)
 			pull=clampf((peak_y-drag_start.y)/92.0,0,1)
 		elif aiming_drag:
-			aim+=(event.position.x-drag_current.x)*0.004; drag_current=event.position; _update_marker()
-
-func _tone(freq: float, seconds: float, loudness: float) -> void:
-	if not sound_enabled: return
-	var stream:=AudioStreamWAV.new(); stream.format=AudioStreamWAV.FORMAT_16_BITS; stream.mix_rate=22050
-	var bytes:=PackedByteArray(); bytes.resize(int(seconds*22050)*2)
-	for i in range(bytes.size()/2):
-		var t: float=float(i)/22050.0
-		var value: int=int(sin(t*TAU*freq)*exp(-t*14)*loudness*32767)
-		bytes.encode_s16(i*2,value)
-	stream.data=bytes; audio.stream=stream; audio.play()
+			adjust_aim((event.position.x-drag_current.x)*0.004)
+			drag_current=event.position
 
 func _exit_tree() -> void:
 	if is_instance_valid(music): music.stop(); music.stream=null
-	if is_instance_valid(audio): audio.stop(); audio.stream=null
+	if is_instance_valid(audio): audio.stop()

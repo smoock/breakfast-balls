@@ -235,8 +235,9 @@
       <dl class="control-list">
         <div><dt>Aim</dt><dd>Swipe across the fairway, or tap the arrows to fine-tune your aim.</dd></div>
         <div><dt>Club</dt><dd>Tap your club to open the bag, then tap the club you want.</dd></div>
-        <div><dt>Swing</dt><dd>Hold Swing to build power. Release as the contact needle crosses the center, or slide off the button and release to cancel.</dd></div>
-        <div><dt>Yardage book</dt><dd>Tap Map for a closer look at the hole.</dd></div>
+        <div><dt>Power</dt><dd>Tap or drag the power bar. Power pauses at your mark, then keeps climbing. Free clears the mark.</dd></div>
+        <div><dt>Swing</dt><dd>Hold Swing to build power. Release as the contact needle crosses the center, or slide off to cancel. Move sideways inside the button for a draw or fade.</dd></div>
+        <div><dt>Yardage book</dt><dd>Tap Map, then tap your target to set aim and power.</dd></div>
       </dl>
     </div>
     <div class="desktop-help">
@@ -244,12 +245,14 @@
     <dl class="control-list">
       <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Aim, or drag across the course.</dd></div>
       <div><dt><kbd>Q</kbd> / <kbd>E</kbd></dt><dd>Change clubs. The mouse wheel works too.</dd></div>
+      <div><dt><kbd>M</kbd> / <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Click a spot in the open yardage book to aim and set power. Adjust it on the bar or with ↑ / ↓. Power briefly pauses at your mark. C clears it.</dd></div>
       <div><dt>Hold <kbd>Space</kbd></dt><dd>Build power. Release when the moving face needle is in the green center zone. <kbd>A</kbd> / <kbd>D</kbd> shape the path.</dd></div>
       <div><dt>Mouse / trackpad</dt><dd>Hold near the top of the gold swing pad, pull down, then push forward and release.</dd></div>
       <div><dt><kbd>Enter</kbd></dt><dd>Continue after a shot. <kbd>B</kbd> takes your opening Breakfast Ball when offered.</dd></div>
-      <div><dt><kbd>Tab</kbd> / <kbd>V</kbd></dt><dd>Scorecard / whole-hole view.</dd></div>
+      <div><dt><kbd>Tab</kbd> / <kbd>V</kbd></dt><dd>Scorecard / whole-hole view. Press F for 4× flight in local rounds.</dd></div>
       <div><dt><kbd>H</kbd> / <kbd>Esc</kbd></dt><dd>In-game help / pause.</dd></div>
     </dl>
+    <p class="dialog-note">Dots show estimated carry or putt break with clean contact. Leave room for trees, bounce and rollout. In practice, finish inside the ring to earn a medal and build a streak.</p>
     <p class="dialog-note"><kbd>Shift</kbd> + <kbd>Tab</kbd> moves from the game to these page controls. Full screen is optional. Click inside the game to enable sound; adjust it in the game's Settings.</p>
     </div>
   </dialog>
@@ -386,6 +389,9 @@
         const testCanvas = document.createElement('canvas');
         const gl = testCanvas.getContext('webgl2');
         if (!gl) throw new Error('WebGL 2 is unavailable. Enable hardware acceleration in your browser, or try an up-to-date browser.');
+        const info = gl.getExtension('WEBGL_debug_renderer_info');
+        const renderer = info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
+        canvas.dataset.software = String(/swiftshader|llvmpipe|software rasterizer/i.test(renderer));
         const release = gl.getExtension('WEBGL_lose_context');
         if (release) release.loseContext();
       }

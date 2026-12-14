@@ -29,6 +29,12 @@ func _ready() -> void:
 	browser_window.addEventListener("blur",blur_callback,true)
 	browser_document.addEventListener("visibilitychange",visibility_callback,true)
 	if browser_canvas!=null:
+		if str(browser_canvas.dataset.software) == "true":
+			var view := preload("res://game/course_view.gd").new()
+			view.game = game
+			add_child(view)
+			# Bound catch-up to half a second. Every tick retains four substeps.
+			Engine.max_physics_steps_per_frame = 30
 		# The web template translates touchcancel into an ordinary touch release.
 		# Clear the gesture during capture, before that release can launch a shot.
 		touch_cancel_callback=JavaScriptBridge.create_callback(_on_touch_cancel)
@@ -95,6 +101,12 @@ static func snapshot(source: Node) -> Dictionary:
 		"book_open":source.hud.reading_book,"green_detail":source.hud.yardage_book.green_detail,
 		"feedback_visible":source.player_feedback.visible,"feedback_pending":source.player_feedback.pending.size(),
 		"ball":{"x":source.ball_pos.x,"y":source.ball_pos.y,"z":source.ball_pos.z},
+		"planned_power":source.planned_power, "power_ready":source.power_ready(),
+		"preview_distance":source.preview_distance_text() if source.state=="aim" else "",
+		"preview_lie":source.preview.get("lie","") if source.state=="aim" else "",
+		"fast_flight":source.fast_flight and source.state=="flight","shot_time":source.shot_time,
+		"path_offset":source.path_offset,"shot_shape":source.shot_shape,
+		"practice_medal":source.drills.last_medal,"practice_streak":source.drills.streak,
 		"practice_active":source.practice_active,"practice_station":source.practice_station,
 		"player_count":source.player_count,"player_index":source.player_index,
 		"golfer":source.active_golfer(),"golfer_ratings":source.Data.GOLFER_PROFILES[source.active_golfer()].ratings.duplicate(),
@@ -110,6 +122,7 @@ static func snapshot(source: Node) -> Dictionary:
 		"online_revision":source.online.revision,
 		"hole_index":source.hole_index,"hole_number":source.hole_index+1,
 		"round_position":source.round_position,"round_length":source.round_length,
+		"amen_corner":source.amen_corner,"overview":source.overview,
 		"mode":source.mode,"club":source.club,"charge":source.charge,
 		"swing_power":source.swing_power(),"keyboard_charge":source.keyboard_charge,
 		"dragging":source.dragging,"aiming_drag":source.aiming_drag,
@@ -117,6 +130,7 @@ static func snapshot(source: Node) -> Dictionary:
 		"help_open":source.help_open,"focus_paused":source.focus_paused,
 		"breakfast_offer":source.breakfast_offer,"sound_enabled":source.sound_enabled,
 		"performance":{
+			"software_course":source.get_viewport().disable_3d,
 			"fps":Engine.get_frames_per_second(),
 			"draw_calls":int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
 			"primitives":int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
