@@ -48,13 +48,15 @@ The default outputs are:
 - `builds/web/build-info.json`: engine version, byte sizes, estimated gzip sizes, and SHA-256 hashes for generated files. The gzip figures are estimates, not measured network transfers.
 - `builds/breakfast-balls-web.zip`: a portable archive of the static website, with `index.html` at its root.
 
-The browser bundle with the revised golfers is approximately 53.6 MiB uncompressed, or 25.0 MiB using the build script's gzip estimate. The temporary staging project keeps the [shared portrait sheet](game/assets/portraits/tour-roster.png) at full resolution with mipmaps and uses 0.93 lossy quality. The native project retains the lossless import. The game pack excludes the eight retired portraits, Blender sources, development tools, tests, backups and review screenshots. Browser-specific graphics settings reduce MSAA and shadow-map size. Service-worker/PWA caching is disabled for this first edition, so ordinary reloads retrieve the current build.
+The browser bundle with the revised golfers is approximately 58.8 MiB uncompressed, or 29.9 MiB using the build script's gzip estimate. The temporary staging project keeps the [shared portrait sheet](game/assets/portraits/tour-roster.png) at full resolution with mipmaps and uses 0.93 lossy quality. The native project retains the lossless import. The lobby uses the same eight portrait crops as the clubhouse and the separate Bengal portrait. The game pack excludes the eight retired portraits, Blender sources, development tools, tests, backups and review screenshots. Browser-specific graphics settings reduce MSAA and shadow-map size. Service-worker/PWA caching is disabled for this first edition, so ordinary reloads retrieve the current build.
 
 Build from the current Git checkout containing the root `project.godot`. The older desktop editor copy is independent. Start cloud development from GitHub `main` as described in [CLOUD.md](CLOUD.md).
 
 ## Browser scope
 
-The phone layout in this checkout supports portrait and landscape play. Drag the fairway or tap the arrows to aim. Tap the current club for the bag and estimated distances, or the mini map for the yardage book. Hold the gold swing button to build power, then lift to hit. Sliding off the button cancels the shot. For a desktop playtest, open the local preview with `?preview=phone`.
+The phone layout in this checkout supports portrait and landscape play. Drag the fairway or tap the arrows to aim. Tap the current club for the bag and estimated distances. Tap **Map** and pick a spot, or drag the power bar. Hold the gold swing button, then lift as the needle crosses the center. Sliding off the button cancels the shot. See [Plan a shot](README.md#plan-a-shot) for timing, shot shaping and practice. For a desktop playtest, open the local preview with `?preview=phone`.
+
+On detected software WebGL renderers (SwiftShader, llvmpipe or Software Rasterizer), the game draws the 3D scene at up to 700 pixels on the long edge and reuses the frame when the view is still. The HUD and meter keep updating at the normal canvas resolution. The renderer uses the same course and tree assets with shorter shadow distance. The read-only browser snapshot reports `performance.software_course`. Cached HUD frames have fewer draw calls than moving shots, so compare the same state, hole, camera and renderer. Hardware rendering keeps the regular 3D viewport.
 
 Run `BROWSER_CHANNEL=chromium npm run test:mobile` against the local web build for a touch-driven round and practice putt. The browser test covers touch input and rotation. Check frame pacing, thumb reach and release timing on physical phones before a mobile release.
 
@@ -65,6 +67,8 @@ The displayed club record book is shared across all players through `/api/leader
 ## Publish and update
 
 Vercel hosts the generated game and private-room API in its own project. The account's GitHub Pages address inherits the existing `smoock.com` custom domain, which does not serve this game. A separate Vercel project provides a working game address without changing that domain. The `gh-pages` branch, if present, is a generated mirror rather than the production host.
+
+A production release can come from an unmerged branch. Before switching environments or promoting a build, compare the live [build manifest](https://breakfast-balls.vercel.app/build-info.json) with the last published build and check that the candidate includes its changes. A local manifest match alone only verifies which files were uploaded. Keep the release on GitHub’s `main` so the next checkout includes it.
 
 After building and checking the game, use the deployment wrapper from the repository root:
 
@@ -93,6 +97,8 @@ For repeatable builds, `.github/workflows/web.yml` provides **Build web artifact
 The workflow is manual-only and does not publish a site or change hosting settings. It needs no Vercel credentials or Pages permissions. Commits do not automatically change the live game.
 
 ## Release verification
+
+Run `BROWSER_CHANNEL=chromium WEB_URL=https://breakfast-balls.vercel.app node tests/web_live_smoke.mjs` from the checkout containing the published `builds/web`. It checks the manifest, splash, nine lobby portraits, secret unlock and a practice shot in a fresh browser profile.
 
 With the browser build served on port 8060, install the locked test dependencies and run the browser journey from a second terminal:
 

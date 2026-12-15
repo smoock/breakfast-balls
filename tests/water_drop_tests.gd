@@ -20,10 +20,12 @@ func _initialize() -> void:
 
 func run() -> void:
 	game = Main.new()
-	root.add_child(game)
-	game.set_physics_process(false)
 	game.sound_enabled = false
 	game.records_enabled = false
+	root.add_child(game)
+	game.set_physics_process(false)
+	# Keep the synthetic hazards on the same terrain instead of shuffling the opening hole.
+	game.round_length = 18
 	for scenario in ["rolling pond", "airborne pond", "rolling creek"]:
 		var airborne: bool = scenario == "airborne pond"
 		game.player_count = 1
@@ -65,5 +67,6 @@ func run() -> void:
 		check(game.shot_origin == drop, "next swing starts from drop")
 		simulate()
 		check(game.players[0].strokes == 3, "next shot playable without another penalty")
+	game.free()
 	print("WATER_DROP_FAILURES ", failures)
 	quit(1 if failures else 0)

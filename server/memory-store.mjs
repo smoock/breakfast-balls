@@ -1,4 +1,4 @@
-import { ROOM_TTL_SECONDS } from './rooms.mjs';
+import { PRESENCE_MS, REACTION_COOLDOWN_MS, ROOM_TTL_SECONDS } from './rooms.mjs';
 
 // Used only by the explicitly launched localhost development server and tests.
 // Production never imports this module or silently falls back to process memory.
@@ -12,13 +12,41 @@ export class MemoryRoomStore {
   async create(room) {
     const old = this.rooms.get(room.code);
     if (old && old.expires > this.now()) return false;
-    this.rooms.set(room.code, { room: structuredClone(room), expires: this.now() + ROOM_TTL_SECONDS * 1000 });
+    this.rooms.set(room.code, { room: structuredClone(room), live: new Map(), expires: this.now() + ROOM_TTL_SECONDS * 1000 });
     return true;
   }
-  async compareAndSet(code, revision, room) {
+  async activity(room, seat, update) {
+    const live = this.rooms.get(room.code)?.live;
+    if (!live) return new Map();
+    for (const [key, value] of live) {
+      if (this.now() - value.at >= PRESENCE_MS) live.delete(key);
+    }
+    if (update) {
+      const key = room.seats[seat].tokenHash;
+      const previous = live.get(key);
+      if (!previous || previous.at <= update.at) {
+        const next = { ...previous, ...update };
+        if (update.away) delete next.prep;
+        if (update.reaction && previous?.reaction?.round === update.reaction.round
+            && update.at - previous.reaction.at < REACTION_COOLDOWN_MS) next.reaction = previous.reaction;
+        live.set(key, next);
+      }
+    }
+    return structuredClone(live);
+  }
+  async compareAndSet(code, revision, room, absent = [], now = this.now()) {
     const old = this.rooms.get(code);
     if (!old || old.expires <= this.now() || old.room.revision !== revision) return false;
-    this.rooms.set(code, { room: structuredClone(room), expires: this.now() + ROOM_TTL_SECONDS * 1000 });
+    for (const key of absent) {
+      const player = old.live.get(key);
+      if (player && !player.away && now - player.at < PRESENCE_MS) return false;
+    }
+    if (!room) this.rooms.delete(code);
+    else {
+      const live = new Map(old.live);
+      for (const key of live.keys()) if (!room.seats.some(s => s.tokenHash === key)) live.delete(key);
+      this.rooms.set(code, { room: structuredClone(room), live, expires: this.now() + ROOM_TTL_SECONDS * 1000 });
+    }
     return true;
   }
   async rateLimit(key, limit, seconds) {

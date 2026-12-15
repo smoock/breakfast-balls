@@ -64,3 +64,7 @@ Use case: stylized-concept. Asset type: Breakfast Balls golf game character port
 
 Use case: stylized-concept. Asset type: Breakfast Balls golf game character portrait and 3D-model visual reference. Create one polished cartoon caricature inspired by professional golfer Bubba Watson, fictional parody name Bubba Waffles. Defining features: longer narrow face, dark wavy hair, clean shaven. burnt orange fitted golf polo, plain ivory golf cap, no sponsor logos. Consistent premium animated-film 3D cartoon style, expressive recognizable face, detailed hair, tailored fabric, warm natural studio light. Square bust portrait, entire head and shoulders visible, centered facing front with slight three-quarter turn, generous margin around hat. Solid dark pine green background #173d33. No text, no watermark, no golf club, no additional people. Tasteful friendly exaggeration, not photorealistic.
 
+## bengal.png
+
+Bengal Benedict is an original anthropomorphic Bengal tiger golfer. Square, centered 3D cartoon bust with a confident half-smile, orange fur, dark stripes, ivory muzzle and cheek ruffs, amber eyes and rounded ears. Cream visor with an evergreen band, gold piping and an embroidered white magnolia. Deep cherry-red polo. Warm studio light on dark pine green. Keep the ears and visor visible at thumbnail size. No lettering or sponsor marks. The striped head and visor are modeled separately from the eight human complexions in `tools/build_bengal_head.py`.
+

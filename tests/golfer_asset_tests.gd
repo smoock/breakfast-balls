@@ -22,8 +22,14 @@ func check(ok: bool, what: String) -> void:
 			printerr("FAIL ", what)
 
 func check_portrait(identity: int, faces: Array) -> void:
-	var face: MeshInstance3D = game.golfer.torso.get_node("HeadPivot/Face")
 	var art := Data.portrait(identity)
+	var pivot: Node3D = game.golfer.torso.get_node("HeadPivot")
+	if identity == Data.BENGAL:
+		check(art.atlas == Data.BENGAL_ART and art.region.size == art.atlas.get_size(), "dedicated Bengal portrait")
+		check(pivot.find_child("BengalHead", true, false) != null, "Bengal sculpt follows the swing")
+		check(not pivot.has_node("Face") and not pivot.has_node("TourCap"), "no starter face or cap over Bengal")
+		return
+	var face: MeshInstance3D = pivot.get_node("Face")
 	check(art.atlas == Data.ROSTER_ART and art.get_width() >= 400, "shared portrait resolution")
 	check(not faces.has(face.mesh), "each golfer has a distinct sculpt")
 	faces.append(face.mesh)

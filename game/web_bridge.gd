@@ -19,6 +19,13 @@ func _ready() -> void:
 		set_process(false)
 		return
 	browser_window=JavaScriptBridge.get_interface("window")
+	# A player can reload before Godot's filesystem syncs. Keep the browser's
+	# swing preference in step with the immediate unlock in the lobby.
+	var launcher=browser_window.BreakfastLaunch
+	if launcher!=null:
+		var style=launcher.inputStyle
+		if style=="0" or style=="1": game.input_style=int(style)
+		game.input_style_changed.connect(func(value: int): launcher.saveInputStyle(value))
 	browser_document=JavaScriptBridge.get_interface("document")
 	browser_canvas=browser_document.getElementById("canvas")
 	# Hold callback references for the node's lifetime. Browser focus changes are
@@ -29,6 +36,12 @@ func _ready() -> void:
 	browser_window.addEventListener("blur",blur_callback,true)
 	browser_document.addEventListener("visibilitychange",visibility_callback,true)
 	if browser_canvas!=null:
+		if str(browser_canvas.dataset.software) == "true":
+			var view := preload("res://game/course_view.gd").new()
+			view.game = game
+			add_child(view)
+			# Bound catch-up to half a second. Every tick retains four substeps.
+			Engine.max_physics_steps_per_frame = 30
 		# The web template translates touchcancel into an ordinary touch release.
 		# Clear the gesture during capture, before that release can launch a shot.
 		touch_cancel_callback=JavaScriptBridge.create_callback(_on_touch_cancel)
@@ -38,7 +51,14 @@ func _ready() -> void:
 		online_callback=JavaScriptBridge.create_callback(_on_online_message)
 		game.online.outbound.connect(_send_online_message)
 		online_browser.ready(online_callback)
+		game.bengal_discovered.connect(_unlock_bengal)
+		# A quick reload can happen before Godot finishes syncing preferences to IndexedDB.
+		if online_browser.bengalUnlocked: game.bengal_unlocked=true
+		elif game.bengal_unlocked: _unlock_bengal()
 	_publish()
+
+func _unlock_bengal() -> void:
+	online_browser.unlockBengal()
 
 func _on_online_message(arguments: Array) -> void:
 	if arguments.size()!=1 or not arguments[0] is String: return
@@ -95,6 +115,12 @@ static func snapshot(source: Node) -> Dictionary:
 		"book_open":source.hud.reading_book,"green_detail":source.hud.yardage_book.green_detail,
 		"feedback_visible":source.player_feedback.visible,"feedback_pending":source.player_feedback.pending.size(),
 		"ball":{"x":source.ball_pos.x,"y":source.ball_pos.y,"z":source.ball_pos.z},
+		"planned_power":source.planned_power, "power_ready":source.power_ready(),
+		"preview_distance":source.preview_distance_text() if source.state=="aim" else "",
+		"preview_lie":source.preview.get("lie","") if source.state=="aim" else "",
+		"fast_flight":source.fast_flight and source.state=="flight","shot_time":source.shot_time,
+		"path_offset":source.path_offset,"shot_shape":source.shot_shape,
+		"practice_medal":source.drills.last_medal,"practice_streak":source.drills.streak,
 		"practice_active":source.practice_active,"practice_station":source.practice_station,
 		"player_count":source.player_count,"player_index":source.player_index,
 		"golfer":source.active_golfer(),"golfer_ratings":source.Data.GOLFER_PROFILES[source.active_golfer()].ratings.duplicate(),
@@ -108,15 +134,21 @@ static func snapshot(source: Node) -> Dictionary:
 		"online_active":source.online.active,"online_seat":source.online.seat,
 		"online_can_act":source.online.can_control(),"online_pending":source.online.pending,
 		"online_revision":source.online.revision,
+		"online_view":source.online.view,"online_turn_cue":source.online.turn_cue,
+		"online_cover":source.online.cover_seat,"online_recap":source.online.recap,
+		"online_result_delay":source.online.result_delay,
 		"hole_index":source.hole_index,"hole_number":source.hole_index+1,
 		"round_position":source.round_position,"round_length":source.round_length,
+		"nine_side":source.nine_side,"amen_corner":source.amen_corner,"overview":source.overview,
 		"mode":source.mode,"club":source.club,"charge":source.charge,
+		"spin":source.spin,"shot_style":source.shot_style,
 		"swing_power":source.swing_power(),"keyboard_charge":source.keyboard_charge,
 		"dragging":source.dragging,"aiming_drag":source.aiming_drag,
 		"input_style":source.input_style,"settings_open":source.settings_open,
 		"help_open":source.help_open,"focus_paused":source.focus_paused,
 		"breakfast_offer":source.breakfast_offer,"sound_enabled":source.sound_enabled,
 		"performance":{
+			"software_course":source.get_viewport().disable_3d,
 			"fps":Engine.get_frames_per_second(),
 			"draw_calls":int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
 			"primitives":int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))

@@ -3,17 +3,29 @@ extends Control
 const Data=preload("res://game/data.gd")
 const GolferPortrait = preload("res://game/golfer_portrait.gd")
 const Donations=preload("res://game/donations.gd")
-const INK=Color("173d33")
-const CREAM=Color("f5efd9")
-const GOLD=Color("eec66c")
-const MUTED=Color("a8bdb0")
+const INK=Color("06392e")
+const CREAM=Color("fff9e5")
+const GOLD=Color("ffce2c")
+const MUTED=Color("c0ded0")
+const VIEWS=["Golfer","Flyover","Green"]
 var yardage_book = preload("res://game/yardage_book.gd").new()
 var reading_book := false
+var setting_power := false
+const POWER_BAR := Rect2(527,703,293,44)
+const ENLARGED_BOOK := Rect2(406,18,468,712)
 var game: Node
 var font: Font=ThemeDB.fallback_font
 var bold: Font=ThemeDB.fallback_font
 var serif: Font=ThemeDB.fallback_font
+var display_font: Font = preload("res://game/assets/fonts/Lobster-Regular.ttf")
+var mascot: Texture2D = preload("res://game/assets/mascot.webp")
+var vista: Texture2D = preload("res://game/assets/landscape/clubhouse.webp")
+var clubhouse: RefCounted
 var buttons: Array=[]
+# An egg-and-thyme sandwich: Bready, Ernie, Justin, Ernie, Bready.
+const BENGAL_CODE := [5,0,6,0,5]
+var golfer_picks: Array[int]=[]
+var just_unlocked := false
 var swing_rect:=Rect2(958,594,286,160)
 var donate_button: Button
 var donation_message: String=""
@@ -28,8 +40,10 @@ var last_mobile_state := ""
 var last_window_size := Vector2i.ZERO
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	yardage_book.attach(self)
+	clubhouse = preload("res://game/clubhouse.gd").new(self)
 	mobile_play = MobilePlay.new(self)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	donate_button=Button.new()
@@ -177,16 +191,70 @@ func center(r: Rect2,s: String,size: int=16,c: Color=CREAM,f: Font=null) -> void
 	var width: float=ff.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
 	text(Vector2(r.get_center().x-width/2,r.get_center().y+size*0.34),s,size,c,ff)
 
+# The same pressed edges and highlights are used for the clubhouse and the shot controls.
+var _faces := {}
+func plate(r: Rect2, fill: Color, radius: int = 18, rim := Color("66927b"), depth: int = 3) -> void:
+	var rounded := mini(radius, int(minf(r.size.x, r.size.y) * 0.5))
+	var key := [r.size, fill, rounded, rim, depth]
+	if not _faces.has(key):
+		var shell := StyleBoxFlat.new()
+		shell.bg_color = rim if rim.a > 0 else fill
+		shell.shadow_color = Color("011e17a6")
+		shell.shadow_size = depth + 1
+		shell.shadow_offset = Vector2(0, depth)
+		shell.set_corner_radius_all(rounded)
+		var inset := 1.3
+		var corners := [Vector2(r.size.x-rounded, rounded), r.size-Vector2.ONE*rounded,
+			Vector2(rounded, r.size.y-rounded), Vector2.ONE*rounded]
+		var edges := PackedVector2Array()
+		var colors := PackedColorArray()
+		# Leave a thin, lighter lip at the top of the face.
+		var top := fill.lightened(0.30 if fill == GOLD else 0.055)
+		var bottom := fill.lerp(Color("ffb308"),0.8) if fill == GOLD else Color("fff0bf") if fill == CREAM else fill.darkened(0.09)
+		for corner in range(4):
+			for i in range(9):
+				var direction := Vector2.UP.rotated((corner+i/8.0)*PI/2.0)
+				var point: Vector2 = corners[corner] + direction*(rounded-inset)
+				edges.append(point)
+				colors.append(top.lerp(bottom,point.y/r.size.y))
+		_faces[key] = [shell, edges, colors]
+	var face: Array = _faces[key]
+	draw_style_box(face[0], r)
+	draw_polygon(Transform2D(0,r.position)*face[1], face[2])
+
+func glint(at: Vector2, extent: float, color := CREAM) -> void:
+	var points := PackedVector2Array()
+	for point in preload("res://game/splash.gd").STAR:
+		points.append(at + point*extent)
+	draw_colored_polygon(points, color)
+
+func wordmark(at: Vector2, pixels: int) -> void:
+	var pos := at
+	var edge := maxi(3, roundi(pixels*0.13))
+	for word in ["Breakfast ", "Balls"]:
+		var color := CREAM if word == "Breakfast " else GOLD
+		draw_string_outline(display_font,pos+Vector2(0,edge*0.50),word,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels,edge+1,Color("01251c"))
+		draw_string_outline(display_font,pos,word,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels,edge,Color("095039"))
+		text(pos+Vector2(0,edge*0.28),word,pixels,color.darkened(0.32),display_font)
+		text(pos,word,pixels,color,display_font)
+		pos.x += display_font.get_string_size(word,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x
+
 func button(r: Rect2,s: String,action: String,selected: bool=false,primary: bool=false) -> void:
-	var hover: bool=r.has_point(get_global_mouse_position())
-	var col: Color=GOLD if primary or selected else Color("285046")
-	if hover: col=col.lightened(0.09)
-	panel(r,col,9,Color("557366") if not primary else Color.TRANSPARENT)
-	center(r,s,16,INK if primary or selected else CREAM,bold)
+	var hover: bool=r.has_point(get_local_mouse_position())
+	var face := CREAM if selected and game.state=="menu" and not game.settings_open else GOLD if primary or selected else Color("11674f") if hover else Color("145744")
+	var line := Color("fff7bf") if primary or selected else Color("b4ddbe") if hover else Color("4b8670")
+	var pressed := hover and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var box := Rect2(r.position+Vector2(0,2 if pressed else 0),r.size)
+	plate(box,face,24,line,1 if pressed else 3)
+	var pixels := 16
+	while pixels>11 and bold.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x>r.size.x-13:
+		pixels-=1
+	center(box,s,pixels,INK if primary or selected else CREAM,bold)
 	buttons.append([r,action])
 
 func _draw() -> void:
 	if game==null: return
+	if _faces.size()>160: _faces.clear()
 	buttons.clear()
 	if mobile_layout:
 		if not mobile_menus.visible: mobile_play.draw_hud()
@@ -195,13 +263,13 @@ func _draw() -> void:
 	if reading_book:
 		draw_rect(Rect2(Vector2.ZERO,size), Color(0.035,0.10,0.075,0.72))
 		draw_set_transform(Vector2(406,18),0,Vector2(2,2))
-		yardage_book.paint(self,game,Vector2.ZERO)
+		yardage_book.paint(self,game,Vector2.ZERO,false,true)
 		draw_set_transform(Vector2.ZERO)
 		var close_rect := Rect2(531,741,218,44)
 		panel(close_rect,GOLD.lightened(0.09) if close_rect.has_point(get_global_mouse_position()) else GOLD,9)
 		center(close_rect,"Close book",16,INK,bold)
 		return
-	if game.state in ["menu","name_entry","leaderboard","calibration"]: _menu()
+	if game.state in ["menu","name_entry","leaderboard","calibration"]: clubhouse.paint()
 	else: _game_hud()
 	if game.state=="name_entry": _name_entry()
 	if game.state=="calibration": _calibration()
@@ -214,100 +282,16 @@ func _draw() -> void:
 	if game.help_open: _help()
 	if game.parsec_setup_open: _parsec_setup()
 	if not game.settings_open and not game.help_open and not game.parsec_setup_open:
-		if game.state=="menu": button(Rect2(1060,744,184,38),"Send feedback","feedback")
+		if game.state=="menu": button(Rect2(1086,759,161,32),"Send feedback","feedback")
 		elif game.state=="pause": button(Rect2(464,560,352,42),"Send feedback","feedback")
 		elif game.online.active and game.state in ["aim","result","finished"]: button(Rect2(1080,95,164,32),"Send feedback","feedback")
-
-func _menu() -> void:
-	# A clubhouse scorecard laid over a moving course vista.
-	draw_rect(Rect2(0,0,472,800),INK)
-	draw_rect(Rect2(472,0,4,800),GOLD)
-	text(Vector2(38,43),"THE EARLY BIRD GOLF CLUB",13,GOLD,bold)
-	text(Vector2(32,116),"Breakfast",58,CREAM,serif)
-	text(Vector2(32,179),"Balls.",72,CREAM,serif)
-	draw_line(Vector2(38,204),Vector2(434,204),Color("527160"),1)
-	text(Vector2(38,237),"Good swings. Bad puns. Great mornings.",17,CREAM)
-	text(Vector2(38,273),"YOUR FOURSOME · SAME DEVICE" if game.is_web() else "YOUR FOURSOME",12,GOLD,bold)
-	for i in range(4): button(Rect2(38+i*100,287,91,38),str(i+1)+(" player" if i==0 else " players"),"players:%d"%(i+1),game.player_count==i+1)
-	text(Vector2(38,357),"THE GAME",12,GOLD,bold)
-	button(Rect2(38,371,126,41),"Stroke Play","mode:0",game.mode==0)
-	button(Rect2(173,371,126,41),"Skins","mode:1",game.mode==1)
-	button(Rect2(308,371,129,41),"Pin Challenge","mode:2",game.mode==2)
-	text(Vector2(38,435),"Closest to pin · One shot. Make it count." if game.mode==2 else "Lowest total wins." if game.mode==0 else "Win the hole. Ties carry the skin.",14,MUTED)
-	text(Vector2(38,470),"MAKE A MORNING OF IT",12,GOLD,bold)
-	if game.mode==2:
-		panel(Rect2(38,484,399,44),Color("285046"),9)
-		center(Rect2(38,484,399,44),"3 PAR-3s  ·  HOLES 6 / 12 / 16",16,GOLD,bold)
-		text(Vector2(38,554),"1–4 players · Highest total wins · 300 max",13,MUTED)
-	else:
-		for i in range(3):
-			var holes: int=[3,9,18][i]
-			button(Rect2(38+i*135,484,126,40),str(holes)+" holes","holes:%d"%holes,game.round_length==holes)
-	if game.mode!=2 and game.round_length==9:
-		button(Rect2(38,535,194,28),"FRONT 9 · 1–9","nine:0",game.nine_side==0)
-		button(Rect2(243,535,194,28),"BACK 9 · 10–18","nine:1",game.nine_side==1)
-	elif game.mode!=2: text(Vector2(38,554),"3 random holes · A fresh trio every round" if game.round_length==3 else "The full course · All 18 holes",13,MUTED)
-	button(Rect2(38,574,399,60),"LET'S GOLF    →","play",false,true)
-	button(Rect2(38,649,126,40),"How to swing","help")
-	button(Rect2(174,649,126,40),"Leaderboard","leaderboard")
-	button(Rect2(310,649,127,40),"Settings","settings")
-	button(Rect2(38,704,399,44),"Short-game practice","practice")
-	if game.state=="menu" and Donations.eligible(game):
-		text(Vector2(38,778),donation_message if donation_message!="" else "Optional support · Stripe checkout",11,MUTED)
-	panel(Rect2(502,25,745,56),Color(0.06,0.19,0.15,0.84),12)
-	text(Vector2(522,48),"MAGNOLIA PINES",17,CREAM,bold)
-	text(Vector2(522,68),"18 original holes · Augusta-inspired southern golf",12,Color("d4e0bf"))
-	center(Rect2(1125,29,103,44),"PAR 72",16,GOLD,bold)
-	panel(Rect2(504,111,740,361),Color(0.065,0.19,0.15,0.94),16)
-	text(Vector2(526,143),"PICK YOUR ALTER EGO",13,GOLD,bold)
-	for i in range(game.player_count):
-		button(Rect2(526+i*170,158,160,33),"P%d  %s"%[i+1,Data.GOLFERS[game.roster[i]][0].split(" ")[0]],"slot:%d"%i,game.active_slot==i)
-	for i in range(8):
-		var x: float=526+(i%4)*175
-		var y: float=205+int(i/4)*130
-		var r:=Rect2(x,y,162,120)
-		var selected: bool=game.roster[game.active_slot]==i
-		panel(r,Color("37624f") if selected else Color("21473b"),10,GOLD if selected else Color("436350"))
-		GolferPortrait.draw_on(self, Vector2(x+81,y+40), 35, i, selected)
-		if selected: text(Vector2(x+120,y+25),"P%d"%(game.active_slot+1),13,GOLD,bold)
-		var name: Array=Data.GOLFERS[i][0].split(" ")
-		text(Vector2(x+12,y+92),name[0],15,CREAM,bold)
-		text(Vector2(x+12,y+111),name[1],15,CREAM,bold)
-		buttons.append([r,"golfer:%d"%i])
-
-	_golfer_stats()
-	panel(Rect2(504,728,740,61),Color(0.065,0.19,0.15,0.94),12)
-	text(Vector2(526,750),"DINER SPECIAL · CLOSEST TO PIN" if game.mode==2 else "FIRST TEE SPECIAL · THE BREAKFAST BALL",12,GOLD,bold)
-	text(Vector2(526,773),"3 pins · One shot each · Green: 100 minus feet away · Miss: 0 · No mulligans" if game.mode==2 else "B at the first tee-shot result: retry once, clear the shot + penalty, forgo records.",12,MUTED)
-
-func _golfer_stats() -> void:
-	var identity: int=game.roster[game.active_slot]
-	var profile: Dictionary=Data.GOLFER_PROFILES[identity]
-	panel(Rect2(504,484,740,232),Color(0.065,0.19,0.15,0.96),16)
-	text(Vector2(526,512),Data.GOLFERS[identity][0],23,CREAM,serif)
-	text(Vector2(526,537),profile.archetype.to_upper(),12,GOLD,bold)
-	for i in range(profile.notes.size()): text(Vector2(526,570+i*21),profile.notes[i],13,MUTED)
-	text(Vector2(526,629),"STOCK CARRY · LEVEL GROUND",10,MUTED,bold)
-	text(Vector2(526,655),"Driver  %d yd"%roundi(Data.golfer_carry(identity,0)),19,CREAM,bold)
-	text(Vector2(526,681),"7 Iron  %d yd"%roundi(Data.golfer_carry(identity,6)),19,CREAM,bold)
-	draw_line(Vector2(810,505),Vector2(810,691),Color("436350"),1)
-	for i in range(Data.STAT_NAMES.size()):
-		var y: float=512+i*37
-		var rating: int=Data.golfer_rating(identity,i)
-		text(Vector2(830,y),Data.STAT_NAMES[i],13,CREAM,bold)
-		text(Vector2(925,y),Data.STAT_HINTS[i],10,MUTED)
-		text(Vector2(1192,y),"%d/10"%rating,11,GOLD,bold)
-		panel(Rect2(830,y+8,392,12),Color("102b24"),3,Color("4b6a56"))
-		panel(Rect2(830,y+8,392*float(rating)/10.0,12),GOLD,3)
-		for tick in range(1,10): draw_line(Vector2(830+tick*39.2,y+9),Vector2(830+tick*39.2,y+19),Color("173d33"),2)
-	text(Vector2(830,701),"Higher is better · Equal totals, different strengths",11,MUTED)
 
 func _settings() -> void:
 	buttons.clear()
 	draw_rect(Rect2(0,0,1280,800),Color(0.02,0.08,0.05,0.78))
 	panel(Rect2(270,76,740,650),CREAM,18)
 	text(Vector2(306,115),"CLUBHOUSE SETTINGS",12,Color("647454"),bold)
-	text(Vector2(306,165),"Make it your game.",34,INK,serif)
+	text(Vector2(306,165),"Make it your game",39,INK,display_font)
 	text(Vector2(306,205),"SWING INPUT",12,INK,bold)
 	button(Rect2(306,219,250,40),"Keyboard","input:0",game.input_style==0)
 	button(Rect2(568,219,406,40),"Mouse & Trackpad","input:1",game.input_style==1)
@@ -336,20 +320,23 @@ func _settings() -> void:
 
 func _name_entry() -> void:
 	buttons.clear()
-	draw_rect(Rect2(0,0,1280,800),Color(0.02,0.08,0.05,0.72))
-	panel(Rect2(344,185,592,430),CREAM,18)
-	center(Rect2(374,220,532,32),"SIGN THE SCORECARD",12,Color("647454"),bold)
-	center(Rect2(374,258,532,54),"Make a name for yourself.",29,INK,serif)
-	center(Rect2(374,317,532,26),"PLAYER %d OF %d"%[game.name_entry_index+1,game.player_count],12,Color("647454"),bold)
-	var start_x: float=451
-	for i in range(5):
-		var r:=Rect2(start_x+i*77,367,62,68)
-		panel(r,INK,8,GOLD if i==game.name_entry_value.length() else Color("456354"))
-		var letter: String=game.name_entry_value.substr(i,1) if i<game.name_entry_value.length() else ""
-		center(r,letter,31,CREAM,bold)
-	center(Rect2(390,457,500,25),"1–5 letters · Backspace edits · Enter confirms",13,Color("647454"))
-	button(Rect2(493,511,294,46),"CONTINUE    ↵","confirmname",false,not game.name_entry_value.is_empty())
-	text(Vector2(372,585),"ESC  Return to clubhouse",12,Color("647454"))
+	draw_rect(Rect2(0,0,1280,800),Color("00201acc"))
+	var identity: int = game.roster[game.name_entry_index]
+	plate(Rect2(344,192,592,431),CREAM,32,Color("f4c657"),6)
+	portrait(Vector2(640,190),59,identity,GOLD)
+	glint(Vector2(567,190),13,GOLD)
+	glint(Vector2(716,187),10)
+	center(Rect2(374,254,532,30),"PLAYER %d OF %d    /    %s"%[game.name_entry_index+1,game.player_count,Data.GOLFERS[identity][0].to_upper()],13,INK,bold)
+	center(Rect2(374,281,532,54),"Sign the scorecard",40,INK,display_font)
+	for i in 5:
+		var r:=Rect2(455+i*77,362,62,68)
+		var active: bool = i==game.name_entry_value.length()
+		plate(r,INK,16,GOLD if active else Color("619c6c"))
+		center(r,game.name_entry_value.substr(i,1),31,CREAM,bold)
+		if active: draw_line(r.position+Vector2(16,52),r.position+Vector2(46,52),GOLD,3)
+	center(Rect2(390,450,500,25),"1–5 letters  ·  Backspace to edit  ·  Enter to confirm",13,INK)
+	button(Rect2(493,498,294,53),"Next golfer   →" if game.name_entry_index+1<game.player_count else "Tee off   →","confirmname",false,not game.name_entry_value.is_empty())
+	center(Rect2(390,569,500,25),"ESC   Back to the clubhouse",13,Color("526853"))
 
 func _calibration() -> void:
 	buttons.clear()
@@ -435,72 +422,225 @@ func _replay_overlay() -> void:
 			if not game.camera.is_position_behind(p):
 				var screen: Vector2=game.camera.unproject_position(p)
 				draw_circle(screen,7.0-n*0.65,Color(0.94,0.74,0.25,0.38-float(n)*0.045))
-	text(Vector2(44,780),"SLOW MOTION · ENTER TO SKIP",12,CREAM,bold)
+	button(Rect2(1026,748,232,45),"Skip replay    ↵","skip")
+
+func portrait(at: Vector2, radius: float, identity: int, rim: Color, canvas: CanvasItem = null) -> void:
+	GolferPortrait.draw_on(canvas if canvas != null else self, at, radius, identity, rim)
 
 func _game_hud() -> void:
+	# Keep the shooter's layout stable while the server saves a swing.
+	var watching: bool=game.online.active and not game.online.owns_turn()
 	var h: Array=Data.HOLES[game.hole_index]
-	panel(Rect2(24,22,1232,77),Color(0.06,0.18,0.14,0.94),14)
-	text(Vector2(43,54),"Breakfast Balls.",25,CREAM,serif)
-	text(Vector2(44,78),"MAGNOLIA PINES",11,GOLD,bold)
-	draw_line(Vector2(273,38),Vector2(273,81),Color("53745c"),1)
+	plate(Rect2(24,22,1232,77),Color("032f26"),26,Color("d5ad57"),4)
+	draw_texture_rect(mascot,Rect2(33,29,63,63),false)
+	wordmark(Vector2(99,60),26)
+	text(Vector2(102,82),"MAGNOLIA PINES",11,GOLD,bold)
+	for x in [275,488,604,845]:
+		draw_line(Vector2(x,41),Vector2(x,80),Color("477360"),1)
 	text(Vector2(295,53),"PRACTICE · 1 / 2 / 3" if game.practice_active else "HOLE %02d · %d/%d"%[game.hole_index+1,game.round_position+1,game.round_length],14,GOLD,bold)
-	text(Vector2(295,79),["24-foot putt","22-yard chip","55-yard pitch"][game.practice_station] if game.practice_active else h[0],19,CREAM,bold)
+	text(Vector2(295,79),["24-foot putt","22-yard chip","55-yard pitch"][game.practice_station] if game.practice_active else h[0],17 if h[0].length()>17 else 19,CREAM,bold)
 	text(Vector2(505,53),"CALM" if game.practice_active else "PAR %d"%h[1],17,CREAM,bold)
-	text(Vector2(505,77),"NO RECORDS" if game.practice_active else "%d YARDS"%Data.hole_yards(game.hole_index,game.round_tees),12,MUTED)
-	text(Vector2(629,53),"SHORT GAME" if game.practice_active else "CLOSEST TO PIN" if game.mode==2 else "STROKE PLAY" if game.mode==0 else "SKINS · POT %d"%game.skin_pot,14,GOLD,bold)
+	text(Vector2(505,77),"NO WIND" if game.practice_active else "%d YARDS"%Data.hole_yards(game.hole_index,game.round_tees),12,MUTED)
+	text(Vector2(629,53),"STREAK %d  ·  BEST %d"%[game.drills.streak,game.drills.best_streak] if game.practice_active else "CLOSEST TO PIN" if game.mode==2 else "STROKE PLAY" if game.mode==0 else "SKINS · POT %d"%game.skin_pot,14,GOLD,bold)
 	text(Vector2(629,78),"R RETRY · 1/2/3 STATION" if game.practice_active else game.tee_name(game.round_tees).to_upper()+(" · REMOTE" if game.remote_timing_enabled else ""),12,MUTED)
 	if game.online.active:
-		panel(Rect2(866,40,105,39),Color("284d3f"),8)
-		center(Rect2(866,40,105,39),"ONLINE",12,GOLD,bold)
+		plate(Rect2(866,40,105,39),Color("104f3d"),19,Color("508462"))
+		var status: String="SYNCING…" if game.online.pending else "WATCHING" if watching else "YOUR TURN"
+		center(Rect2(866,40,105,39),status,12,GOLD,bold)
 	else: button(Rect2(866,40,105,39),"Retry" if game.practice_active else "Card","retrypractice" if game.practice_active else "card")
-	button(Rect2(981,40,105,39),"Flyover","overview",game.overview)
+	if watching:
+		button(Rect2(981,40,105,39),"V  "+VIEWS[game.online.view],"overview",game.online.view!=0)
+	else: button(Rect2(981,40,105,39),"Return" if game.overview else "Flyover","overview",game.overview)
 	button(Rect2(1096,40,62,39),"?","help")
 	button(Rect2(1168,40,65,39),"Snd" if game.online.active else "Ⅱ","sound" if game.online.active else "pause")
 	if game.players.is_empty(): return
 	var p: Dictionary=game.players[game.player_index]
-	panel(Rect2(24,117,308,91),Color(0.07,0.20,0.15,0.90),12)
-	GolferPortrait.draw_on(self, Vector2(60,160), 25, p.golfer, true)
-	text(Vector2(91,146),"P%d · %s · %s"%[game.player_index+1,p.tag,game.relative_score(game.player_index)],12,GOLD,bold)
-	text(Vector2(91,171),Data.GOLFERS[p.golfer][0],19,CREAM,bold)
-	text(Vector2(91,192),"SHOT %d  /  %s"%[p.strokes+1 if game.state=="aim" else p.strokes,game.course.lie_at(game.ball_pos)],12,MUTED)
-	if game.state=="aim" and game.pressure_reason()!="":
-		panel(Rect2(354,166,522,43),INK,10,GOLD)
-		center(Rect2(364,166,502,43),"%s · COMPOSURE %d/10"%[game.pressure_reason(),Data.golfer_rating(p.golfer,Data.GolferStat.COMPOSURE)],14,GOLD,bold)
+	if game.state=="aim":
+		if game.club==13: _green_grid()
+		draw_plan(Rect2(338,112,673,448))
+	plate(Rect2(24,117,308,91),Color("06392e"),23,Color("b99e54"))
+	portrait(Vector2(67,162),34,p.golfer,Data.SEAT_COLORS[game.player_index] if game.online.active else GOLD)
+	var owner: String="P%d · %s"%[game.player_index+1,p.tag]
+	if game.online.active and game.can_control_turn() and game.online.seat!=game.player_index:
+		owner="Covering "+p.tag
+	text(Vector2(113,145),owner+" · "+game.relative_score(game.player_index),12,GOLD,bold)
+	text(Vector2(113,171),Data.GOLFERS[p.golfer][0],18,CREAM,bold)
+	text(Vector2(113,193),"SHOT %d  /  %s"%[p.strokes+1 if game.state=="aim" else p.strokes,game.course.lie_at(game.ball_pos)],12,MUTED)
+	# Keep the flag and the line to the cup clear under pressure.
+	var pressure: String = game.pressure_reason()
+	if not pressure.is_empty():
+		var badge := Rect2(24,328 if p.breakfast_used or game.mode==2 else 292,308,33)
+		panel(badge,INK,9,GOLD)
+		center(badge,"%s · COMPOSURE %d/10"%[pressure,Data.golfer_rating(p.golfer,Data.GolferStat.COMPOSURE)],12,GOLD,bold)
 	if game.practice_active:
-		panel(Rect2(24,292,308,100),INK,12)
-		text(Vector2(40,317),"PRACTICE STATIONS · 1 / 2 / 3",11,GOLD,bold)
-		for i in range(3): button(Rect2(36+i*98,332,92,39),["Putt","Chip","Pitch"][i],"station:%d"%i,game.practice_station==i)
+		var station: int = game.practice_station
+		plate(Rect2(24,292,308,183),INK,18,Color("5f967a"))
+		text(Vector2(40,317),"FINISH WITHIN %d FT FOR BRONZE" % game.drills.radius(station),12,GOLD,bold)
+		for i in range(3):
+			var x := 36+i*98
+			button(Rect2(x,332,92,39),["Putt","Chip","Pitch"][i],"station:%d"%i,station==i)
+			center(Rect2(x,374,92,21),game.drills.best(i),13,CREAM,bold)
+			center(Rect2(x,396,92,18),game.drills.medal(i),11,GOLD,bold)
+		draw_line(Vector2(40,424),Vector2(316,424),Color("537465"))
+		var gold: String = "Sink it" if station==0 else "Within %d ft" % game.drills.GOLD[station]
+		text(Vector2(40,453),"Silver %d ft   ·   Gold   %s" % [game.drills.SILVER[station],gold],14,CREAM)
 	if p.breakfast_used:
 		panel(Rect2(24,290,222,29),INK,8)
 		center(Rect2(24,290,222,29),"BREAKFAST BALL USED",11,GOLD,bold)
 	if game.mode==2:
-		panel(Rect2(354,111,522,45),INK,10)
-		center(Rect2(354,111,522,45),"ONE SHOT EACH · FINISH ON THE GREEN · 100 PTS MAX",12,GOLD,bold)
+		panel(Rect2(24,290,308,31),INK,9)
+		center(Rect2(24,290,308,31),"ONE SHOT · HIT THE GREEN · 100 PTS MAX",12,GOLD,bold)
+	if game.online.active and game.state=="aim" and (game.online.turn_cue>0 or game.online.recap!=""):
+		_turn_banner()
 	if game.breakfast_flash>0 and game.state=="aim":
-		panel(Rect2(370,300,540,94),INK,16,GOLD)
-		center(Rect2(385,309,510,38),"FRESH EGG. FRESH START.",25,CREAM,serif)
+		plate(Rect2(370,300,540,94),INK,24,GOLD)
+		center(Rect2(385,309,510,38),"Fresh egg. Fresh start!",31,CREAM,display_font)
 		center(Rect2(385,353,510,27),"Breakfast Ball served · Your next shot counts",14,GOLD,bold)
 	# Wind compass.
-	panel(Rect2(24,220,174,61),Color(0.07,0.20,0.15,0.88),12)
+	plate(Rect2(24,220,163,59),Color("033b30"),28,Color("90ad77"))
 	var wind_angle: float=atan2(game.wind.x,-game.wind.y)-game.aim
 	var v:=Vector2(sin(wind_angle),-cos(wind_angle))
-	_arrow(Vector2(54,250)-v*12,Vector2(54,250)+v*12,GOLD,2)
-	text(Vector2(80,247),"%d MPH"%roundi(game.wind.length()),16,CREAM,bold)
-	text(Vector2(80,267),"WIND",10,MUTED)
+	var origin:=Vector2(57,249)
+	draw_circle(origin,21,Color("04251f"),true,-1,true)
+	draw_arc(origin,21,0,TAU,40,Color("97c0a2"),1.5,true)
+	for i in 8:
+		var dir:=Vector2.from_angle(i*TAU/8)
+		draw_line(origin+dir*18,origin+dir*21,MUTED,1.5,true)
+	if game.wind.length()>0.1:
+		var left:=v.orthogonal()*5
+		draw_colored_polygon(PackedVector2Array([origin+v*16,origin+left,origin-left]),GOLD)
+		draw_colored_polygon(PackedVector2Array([origin-v*16,origin+left,origin-left]),CREAM)
+	draw_circle(origin,2.5,Color("ed8451"),true,-1,true)
+	text(Vector2(92,244),"WIND",11,MUTED,bold)
+	text(Vector2(92,265),"%d mph"%roundi(game.wind.length()),17,CREAM,bold)
 	yardage_book.paint(self,game,_book_corner(),_can_read_book())
-	if game.state=="aim" and game.club==13: _green_grid()
+	if game.online.active and game.state in ["aim","flight","result"]:
+		_other_balls()
 	if game.state in ["aim","flight","result"] and not (game.state=="flight" and game.swing_elapsed<=1.65):
 		# Small flag label anchors the distance to the world.
 		var pin3: Vector3=game.course.pin+Vector3(0,5.0,0)
 		if not game.camera.is_position_behind(pin3):
 			var screen: Vector2=game.camera.unproject_position(pin3)
-			if screen.x>340 and screen.x<1000 and screen.y>140 and screen.y<510:
-				panel(Rect2(screen-Vector2(52,32),Vector2(104,30)),INK,7)
+			if screen.x>340 and screen.x<1000 and screen.y>140 and screen.y<510 and not (game.state=="result" and screen.y>190 and screen.x>524 and screen.x<764):
+				plate(Rect2(screen-Vector2(52,32),Vector2(104,30)),INK,15,Color("d5ad57"),2)
 				center(Rect2(screen-Vector2(52,32),Vector2(104,30)),game.distance_text(),15,GOLD,bold)
 	if game.state=="flight": _ball_tracker()
-	panel(Rect2(24,577,914,179),Color(0.06,0.18,0.14,0.96),14)
-	text(Vector2(45,605),"THE BAG",11,GOLD,bold)
-	text(Vector2(45,639),Data.CLUBS[game.club][0],27,CREAM,serif)
+	if game.online.active:
+		_live_scores(not watching,370 if not pressure.is_empty() else 331)
+	if not watching: _bag()
+	_swing_pad()
+	draw_rect(Rect2(0,765,1280,35),Color("02261fe6"))
+	text(Vector2(26,787),"ONLINE · H Help · M Book · V Switch view · Leave room above the game" if game.online.active else "H  Help     M  Book     V  Flyover     R  Retry     ESC  Pause" if game.practice_active else "H  Help     M  Book     V  Flyover     TAB  Scorecard     ESC  Pause",12,Color("e9ebd6"))
+	text(Vector2(639,787),"V  Golfer / Flyover / Green · Only your view changes" if watching else "R retry · 1 putt / 2 chip / 3 pitch" if game.practice_active else "Hold Space · Release on center" if game.input_style==0 else "Click gold pad · Pull down · Return & release",12,Color("e9ebd6"))
+	if game.state=="flight" and game.swing_elapsed>1.65:
+		panel(Rect2(423,116,418,72),INK,12)
+		center(Rect2(423,120,418,29),game.last_shot,16,GOLD,bold)
+		center(Rect2(423,151,418,27),"%s  ·  %s"%[game.shot_distance_text(game.shot_distance),"IN FLIGHT" if game.in_air else "ROLLING"],14,CREAM)
+
+func _turn_banner() -> void:
+	var cue: bool=game.online.turn_cue>0
+	var recap: String=game.online.recap
+	var box:=Rect2(354,111,658,45)
+	plate(box,GOLD if cue else INK,20,Color("d5ad57"),2)
+	if recap.is_empty():
+		center(box,"YOUR TURN",18,INK,bold)
+		return
+	text(Vector2(373,139),"YOUR TURN" if cue else "LAST SHOT",13,INK if cue else GOLD,bold)
+	draw_string(bold,Vector2(482,139),recap,HORIZONTAL_ALIGNMENT_LEFT,512,13,INK if cue else CREAM)
+
+func _seat_badge(at: Vector2,index: int) -> void:
+	draw_circle(at,11,INK,true,-1,true)
+	draw_circle(at,9,Data.SEAT_COLORS[index],true,-1,true)
+	center(Rect2(at-Vector2(9,9),Vector2(18,18)),str(index+1),11,INK,bold)
+
+func _live_scores(compact: bool,compact_top: float=0.0) -> void:
+	# Keep seats in a stable order. Include this hole's strokes or pin points
+	# until they are committed to the scorecard at the end of the hole.
+	var count: int=game.players.size()
+	var box:=Rect2(24,compact_top,287,43+count*31) if compact else Rect2(24,577,914,179)
+	var score_x: float=172 if compact else 293
+	var hole_x: float=223 if compact else 459
+	var distance_x: float=275 if compact else 823
+	var heading_y: float=box.position.y+24
+	var row_height: float=(box.size.y-43)/count
+	plate(box,Color("032f26"),19,Color("d5ad57"),2)
+	text(Vector2(42,heading_y),"GROUP" if compact else "LIVE STANDINGS",11,GOLD,bold)
+	center(Rect2(score_x-30,heading_y-16,60,24),["TOTAL","SKINS","PTS"][game.mode],11,GOLD,bold)
+	center(Rect2(hole_x-25,heading_y-16,50,24),"PIN" if game.mode==2 else "HOLE",11,GOLD,bold)
+	if not compact: text(Vector2(596,heading_y),"LIE",11,GOLD,bold)
+	center(Rect2(distance_x-32,heading_y-16,64,24),"TO CUP",11,GOLD,bold)
+	for i in range(count):
+		var player: Dictionary=game.players[i]
+		var current: bool=i==game.player_index
+		var y: float=box.position.y+34+row_height*(i+0.5)
+		var color: Color=GOLD if current else CREAM
+		var size: int=13 if compact else 16
+		if current:
+			panel(Rect2(33,y-row_height/2+1,box.size.x-18,row_height-2),Color("315648"),7)
+		_seat_badge(Vector2(49,y),i)
+		text(Vector2(67,y+5),player.tag,size,color,bold)
+		if i==game.online.seat and not compact: text(Vector2(160,y+4),"YOU",11,MUTED,bold)
+		var pin_shot: Dictionary=player.challenge_shot
+		var hole: int=int(pin_shot.get("points",0)) if game.mode==2 else player.strokes
+		var total: int=game.total_score(i)
+		if game.mode==1: total=player.skins
+		elif player.scores.size()==game.round_position: total+=hole
+		var waiting: bool=pin_shot.is_empty() if game.mode==2 else player.strokes==0
+		center(Rect2(score_x-24,y-12,48,24),str(total),size,color,bold)
+		center(Rect2(hole_x-24,y-12,48,24),"—" if waiting else str(hole),size,color)
+		var pos: Vector3=game.ball_pos if current else player.pos
+		var yards: float=Vector2(pos.x-game.course.pin.x,pos.z-game.course.pin.z).length()/game.YARD
+		var distance: String="%.1f ft"%(yards*3.0) if yards<10 else "%d yd"%roundi(yards)
+		var lie: String="Tee" if player.strokes==0 else game.course.lie_at(pos).capitalize()
+		if current and game.state=="flight": lie="In flight" if game.in_air else "Rolling"
+		elif player.done and game.mode!=2:
+			lie="Finished"; distance="—"
+		elif not pin_shot.is_empty():
+			lie="In the cup" if pin_shot.holed else "Green" if pin_shot.valid else "Missed green"
+			distance="%.1f ft"%pin_shot.feet if pin_shot.valid else "—"
+		if not compact: text(Vector2(596,y+5),lie,size,color)
+		center(Rect2(distance_x-35,y-12,70,24),distance,size,color)
+
+func _other_balls(maprect: Rect2=Rect2()) -> void:
+	# The dot stays on the actual lie. Move only its label when balls cluster.
+	var on_map: bool=maprect.has_area()
+	var area:=maprect if on_map else Rect2(340,211,680,335)
+	var occupied: Array[Rect2]=[]
+	if on_map:
+		for pos in [game.ball_pos,game.course.pin]:
+			occupied.append(Rect2(_map_point(pos,maprect)-Vector2(8,9),Vector2(16,18)))
+	else:
+		for pos in [game.ball.global_position,game.course.pin+Vector3(0,5,0)]:
+			if not game.camera.is_position_behind(pos):
+				occupied.append(Rect2(game.camera.unproject_position(pos)-Vector2(55,34),Vector2(110,50)))
+	for i in range(game.players.size()):
+		var player: Dictionary=game.players[i]
+		if not game.has_parked_ball(i): continue
+		var position_3d: Vector3=player.pos if on_map else game.parked_balls[i].global_position
+		if not on_map and game.camera.is_position_behind(position_3d): continue
+		var point: Vector2=_map_point(player.pos,maprect) if on_map else game.camera.unproject_position(position_3d)
+		if not area.has_point(point): continue
+		var half:=Vector2(11,11) if on_map else Vector2(40,12)
+		var offset:=Vector2(26,19) if on_map else Vector2(48,26)
+		var color: Color=Data.SEAT_COLORS[i]
+		for direction in [Vector2(1,-1),Vector2(-1,-1),Vector2(1,1),Vector2(-1,1),Vector2(2,0),Vector2(-2,0)]:
+			var label:=Rect2(point+offset*direction-half,half*2)
+			if not area.encloses(label) or occupied.any(func(r): return r.intersects(label)): continue
+			occupied.append(label)
+			draw_line(point,label.get_center(),INK,3,true)
+			draw_line(point,label.get_center(),color,1,true)
+			if on_map: _seat_badge(label.get_center(),i)
+			else:
+				panel(label,INK,7,color)
+				center(label,player.tag,12,color,bold)
+			break
+		draw_circle(point,4 if on_map else 6,INK,true,-1,true)
+		draw_circle(point,2.5 if on_map else 4,color,true,-1,true)
+
+func _bag() -> void:
+	plate(Rect2(24,577,914,179),Color("032f26"),23,Color("d5ad57"))
+	text(Vector2(45,605),"CURRENT CLUB",12,GOLD,bold)
+	text(Vector2(45,639),Data.CLUBS[game.club][0],30,CREAM,display_font)
 	var range_label: String=game.range_text()
 	text(Vector2(45,665),range_label,15,MUTED)
 	text(Vector2(45,688),"Surface-adjusted estimate" if game.club==13 else "Low flight · more rollout" if game.style_index()==2 else "Lofted flight · soft landing" if game.style_index()==1 else "Lie-adjusted carry baseline",11,MUTED)
@@ -512,63 +652,66 @@ func _game_hud() -> void:
 		button(Rect2(98,706,44,33),"›","club:1")
 		text(Vector2(157,728),"Q / E",11,MUTED)
 	draw_line(Vector2(277,597),Vector2(277,735),Color("41634c"),1)
-	text(Vector2(299,605),"TO THE CUP",11,GOLD,bold)
-	text(Vector2(299,650),game.distance_text(),35,CREAM,bold)
+	text(Vector2(299,605),"TO THE CUP",12,GOLD,bold)
+	text(Vector2(299,650),game.distance_text(),34,CREAM,bold)
 	var elev: float=(game.course.pin.y-game.ball_pos.y)*3.28084
 	text(Vector2(300,676),"%s %.0f ft  ·  %s"%["↑" if elev>=0 else "↓",absf(elev),game.course.lie_at(game.ball_pos).capitalize()],13,MUTED)
 	button(Rect2(299,704,197,34),["Topspin","Neutral spin","Backspin"][game.spin+1],"spin")
-	text(Vector2(527,605),"14 CLUBS. NO EXCUSES.",11,GOLD,bold)
+	draw_line(Vector2(512,597),Vector2(512,735),Color("41634c"),1)
+	text(Vector2(527,605),"CLUBS    Q / E",12,GOLD,bold)
+	text(Vector2(808,605),"AIM    ← / →",12,GOLD,bold)
 	for i in range(14):
 		var r:=Rect2(527+(i%7)*54,620+int(i/7)*42,47,34)
-		panel(r,GOLD if game.club==i else Color("284d3f"),6)
+		var over := r.has_point(get_local_mouse_position())
+		plate(r,GOLD if game.club==i else Color("24745c") if over else Color("134d3c"),12,CREAM if game.club==i or over else Color("477b61"),2)
 		center(r,Data.CLUBS[i][1],13,INK if game.club==i else CREAM,bold)
 		buttons.append([r,"selectclub:%d"%i])
-	text(Vector2(527,728),"Drag the course / ← → to aim",12,MUTED)
-	_swing_pad()
-	text(Vector2(26,783),"ONLINE · H Help · M Book · V Flyover · Leave room above the game" if game.online.active else "H  Help     M  Book     V  Flyover     R  Retry     ESC  Pause" if game.practice_active else "H  Help     M  Book     V  Flyover     TAB  Scorecard     ESC  Pause",12,Color("e9ebd6"))
-	text(Vector2(639,783),"Waiting for "+p.tag if game.online.active and not game.can_control_turn() else "R retry · 1 putt / 2 chip / 3 pitch" if game.practice_active else "Hold Space · Release on center" if game.input_style==0 else "Click gold pad · Pull down · Return & release",12,Color("e9ebd6"))
-	if game.state=="flight" and game.swing_elapsed>1.65:
-		panel(Rect2(423,116,418,72),INK,12)
-		center(Rect2(423,120,418,29),game.last_shot,16,GOLD,bold)
-		center(Rect2(423,151,418,27),"%s  ·  %s"%[game.shot_distance_text(game.shot_distance),"IN FLIGHT" if game.in_air else "ROLLING"],14,CREAM)
+	if game.state=="aim" and game.can_control_turn():
+		power_ruler(POWER_BAR)
+		button(Rect2(831,709,68,32),"Free","free",game.planned_power==0.0)
+	else:
+		text(Vector2(527,728),game.last_shot,12,MUTED)
 
 func _swing_pad() -> void:
-	panel(Rect2(958,577,298,179),GOLD,14)
+	plate(Rect2(958,577,298,179),GOLD,24,Color("fff8ba"),4)
 	if game.online.active and not game.can_control_turn():
-		center(Rect2(970,595,274,35),"SYNCING ROOM…" if game.online.pending else "WATCHING THE FAIRWAY",12,INK,bold)
-		center(Rect2(970,640,274,36),game.players[game.player_index].tag+"'S TURN",18,INK,bold)
-		center(Rect2(970,690,274,42),"Your controls unlock on your turn.",11,INK)
+		var golfer: String=game.players[game.player_index].tag
+		var spin_label: String=["Topspin","Neutral spin","Backspin"][game.spin+1]
+		center(Rect2(970,592,274,28),"SYNCING ROOM…" if game.online.pending else golfer+"'S SHOT",14,INK,bold)
+		center(Rect2(970,619,274,42),Data.CLUBS[game.club][0],25,INK,display_font)
+		center(Rect2(970,660,274,33),game.range_text(),14,INK,bold)
+		center(Rect2(970,696,274,35),spin_label if game.club!=13 else "Read the break",14,INK)
 		return
-	text(Vector2(976,602),"CONTACT SPEED  %.2f×"%game.contact_speed(),11,INK,bold)
+	text(Vector2(978,603),"CONTACT SPEED    %.2f×"%game.contact_speed(),11,INK,bold)
+	glint(Vector2(1229,605),12,CREAM)
+	glint(Vector2(1213,595),6,CREAM)
+	if game.state=="flight" and not game.online.active:
+		center(Rect2(966,615,280,52),game.shot_shape,21,INK,bold)
+		button(Rect2(977,682,258,47),"Normal speed   F" if game.fast_flight else "Fast forward   4×   F","speed")
+		return
 	if game.state!="aim":
-		center(Rect2(966,623,280,80),"LET IT COOK…",18,INK,bold); return
+		center(Rect2(966,623,280,80),game.shot_shape,18,INK,bold); return
 	var power: float=game.swing_power()
 	if game.dragging or game.keyboard_charge:
 		text(Vector2(976,635),"%d%%"%roundi(power*100),28,Color("9b3329") if power>1 else INK,bold)
 		panel(Rect2(1080,620,151,10),Color("c5a45c"),4)
 		panel(Rect2(1080,620,151*minf(power,1),10),Color("9b3329") if power>1 else INK,4)
 		text(Vector2(976,660),game.power_distance_text(power),16,INK,bold)
-		text(Vector2(976,682),"OVERSWING: CONTACT LOSS" if power>1 else "PATH %+.0f%%"%(game.path_offset*100),10,Color("9b3329") if power>1 else INK,bold)
+		text(Vector2(976,682),"OVERSWING · CONTACT LOSS" if power>1 else "ON TARGET · RELEASE ON CENTER" if game.power_ready() else "PATH %+.0f%%"%(game.path_offset*100),10,Color("9b3329") if power>1 else INK,bold)
 		draw_line(Vector2(1003,710),Vector2(1217,710),INK,2,true)
 		# The visible sweet spot uses the same forgiveness as shot resolution.
-		var sweet_half: float=11.0/game.contact_error_scale()
+		var sweet_half: float=106.0*game.meter_half_width()
 		draw_rect(Rect2(1110-sweet_half,703,sweet_half*2,14),Color("7c9951"))
 		var needle: float=1110+game.face_meter()*106
 		draw_line(Vector2(needle,699),Vector2(needle,721),INK,3,true)
-		text(Vector2(992,743),"RELEASE WITH THE NEEDLE CENTERED",10,INK,bold)
+		text(Vector2(992,743),"RELEASE IN GREEN FOR A PURE STRIKE" if game.power_ready() else "RELEASE WITH THE NEEDLE CENTERED",10,INK,bold)
 	else:
-		if game.input_style==0:
-			text(Vector2(976,634),"01  Hold SPACE for power",14,INK,bold)
-			text(Vector2(976,660),"02  Release on center",14,INK,bold)
-			text(Vector2(976,687),"A / D adjusts swing path",12,INK)
-			text(Vector2(976,709),"Keep centered for a straight path",11,INK)
-		else:
-			text(Vector2(976,628),"01  Click & hold here",13,INK,bold)
-			text(Vector2(976,651),"02  Pull down for power",13,INK,bold)
-			text(Vector2(976,674),"03  Return & release on center",12,INK,bold)
-			text(Vector2(976,698),"Sideways pull sets swing path",11,INK)
-			text(Vector2(976,716),"Trackpad: keep the click held",11,INK)
-		text(Vector2(976,742),"Past 100% = overswing penalty",10,INK)
+		var mouse: bool = game.input_style==1
+		center(Rect2(969,614,276,40),"Hold & drag" if mouse else "Hold Space",32,INK,display_font)
+		center(Rect2(968,659,278,21),"Pull down, return and release" if mouse else "Release on center",15,INK,bold)
+		center(Rect2(968,682,278,23),"Move sideways to shape the shot" if mouse else "A / D   Shape    ·    ↑ / ↓   Power",12,INK)
+		draw_line(Vector2(982,713),Vector2(1232,713),Color("c39626"))
+		center(Rect2(964,719,286,23),"Power pauses at %d%%"%roundi(game.planned_power*100) if game.planned_power>0 else "Past 100% costs accuracy",12,INK,bold)
 
 func _arrow(a: Vector2,b: Vector2,c: Color,width: float=1.0) -> void:
 	draw_line(a,b,c,width,true)
@@ -596,6 +739,91 @@ func _ball_tracker() -> void:
 	panel(Rect2(label_pos,Vector2(220,38)),INK,8)
 	center(Rect2(label_pos,Vector2(220,38)),"%s · %d FT · %.1f s"%["AIR" if game.in_air else "ROLL",roundi(height*3.28084),game.shot_time],14,GOLD,bold)
 
+# One ruler for both the compact touch dock and the desktop bag. The little
+# white pin marks the nominal cup distance, not an automatic shot solution.
+func set_power_at(rect: Rect2, x: float) -> void:
+	game.plan_power(clampf((x-rect.position.x-12.0)/(rect.size.x-24.0),0.04,1.0))
+
+func power_ruler(rect: Rect2) -> void:
+	var power: float = game.preview_power()
+	var free: bool = game.planned_power == 0.0
+	var charging: bool = game.dragging or game.keyboard_charge
+	var danger: bool = game.preview.get("lie","") in ["OUT OF BOUNDS","WATER"]
+	var accent := Color("ffad8a") if danger else GOLD
+	var label := "Set power" if free else "%d%%" % roundi(power*100)
+	if charging and free: label = "Full shot"
+	if game.power_ready(): label = "On target"
+	var terrain: String = game.preview.get("lie","").capitalize()
+	var reading: String = "%s · %s" % [game.preview_distance_text(),terrain]
+	if rect.size.x < 240 and terrain.length() > 8: reading = game.preview_distance_text()
+	var x := rect.position.x+12.0
+	var y := rect.position.y+16.0
+	var width := rect.size.x-24.0
+	text(Vector2(x,y),label,12,GOLD,bold)
+	draw_string(font,Vector2(x+68,y),reading,HORIZONTAL_ALIGNMENT_RIGHT,width-68,12,accent if danger else CREAM)
+	var rail := Rect2(x,y+11,width,5)
+	panel(rail,Color("537465"),2)
+	var level: float = minf(game.swing_power(),1.0) if charging else power
+	panel(Rect2(rail.position,Vector2(width*level,5)),MUTED if free and not charging else accent,2)
+	var fraction: float = game.distance_to_pin()/(game.club_range()*(1.0 if game.club==13 else game.lie_factor()))
+	if fraction <= 1.0:
+		var pin := Vector2(x+fraction*width,rail.position.y)
+		draw_line(pin-Vector2(0,4),pin+Vector2(0,10),Color.WHITE,2)
+	var dot := Vector2(x+width*power,rail.get_center().y)
+	draw_circle(dot,7,INK,true,-1,true)
+	draw_circle(dot,5,CREAM if free else accent,true,-1,true)
+
+func draw_plan(area: Rect2) -> void:
+	if game.preview.is_empty() or not game.can_control_turn(): return
+	var camera: Camera3D = game.camera
+	if game.practice_active:
+		var station: int = game.practice_station
+		# Concentric goals follow the actual contours and medal distances.
+		for radius in [game.drills.radius(station),game.drills.SILVER[station],game.drills.GOLD[station]]:
+			if radius <= 0: continue
+			var ring := PackedVector2Array()
+			for i in range(49):
+				var direction := Vector2.from_angle(i*TAU/48.0)
+				var pin: Vector3 = game.course.pin
+				var offset: Vector2 = direction*radius*game.YARD/3.0
+				var p: Vector3 = game.course.ground_point(pin.x+offset.x,pin.z+offset.y,0.07)
+				if camera.is_position_behind(p): break
+				var screen := camera.unproject_position(p)
+				if not area.has_point(screen): break
+				ring.append(screen)
+			if ring.size()==49:
+				draw_polyline(ring, Color(GOLD,0.85) if radius==game.drills.radius(station) else Color(CREAM,0.5),1.8,true)
+	# For a free swing the ring and yardage book show stock distance. Keep
+	# the fairway clear until a shot is planned, except when reading a green.
+	if game.planned_power==0.0 and game.club!=13 and not game.overview: return
+	var previous := Vector2(-100,-100)
+	var dots := PackedVector2Array()
+	var points: PackedVector3Array = game.preview.points
+	for i in range(1,points.size()):
+		var p := points[i]
+		if game.club==13: p.y-=game.BALL_GROUND_CLEARANCE-0.07
+		if camera.is_position_behind(p): continue
+		var screen := camera.unproject_position(p)
+		if not area.has_point(screen): continue
+		if previous.distance_squared_to(screen)<36: continue
+		dots.append(screen)
+		previous=screen
+	for point in dots:
+		draw_circle(point,2.7,Color(INK,0.65),true,-1,true)
+		draw_circle(point,1.7,CREAM,true,-1,true)
+	if camera.is_position_behind(game.preview.target): return
+	var end := camera.unproject_position(game.preview.target)
+	if not area.grow(-8).has_point(end): return
+	var tint := Color("ff9672") if game.preview.lie in ["WATER","OUT OF BOUNDS"] else GOLD
+	draw_arc(end,7,0,TAU,24,INK,4,true)
+	draw_arc(end,7,0,TAU,24,tint,2,true)
+
+func practice_banner() -> String:
+	var medal: String = game.drills.last_medal
+	var prefix := "NEW BEST  ·  " if game.drills.improved else ""
+	if medal.is_empty(): return prefix+"OUTSIDE TARGET"
+	return prefix+"%s  ·  STREAK %d" % [medal, game.drills.streak]
+
 func _green_grid(play_area := Rect2(340,110,670,460), show_caption := true) -> void:
 	for x in range(-5,6):
 		for z in range(-5,6):
@@ -617,23 +845,35 @@ func _green_grid(play_area := Rect2(340,110,670,460), show_caption := true) -> v
 		draw_line(a,b,GOLD,2,true)
 		draw_line(b,b-d.rotated(0.5)*10,GOLD,2,true)
 		draw_line(b,b-d.rotated(-0.5)*10,GOLD,2,true)
-	if show_caption: text(Vector2(375,541),"GREEN READ  ·  gold arrow points downhill",14,CREAM,bold)
+	if show_caption: text(Vector2(375,541),"Break shown in dots  ·  Arrow points downhill",14,CREAM,bold)
 
 func _result() -> void:
 	buttons.clear()
-	panel(Rect2(350,275,580,273),INK,18,GOLD)
-	center(Rect2(368,291,544,27),"PRACTICE · SAME SHOT, FRESH BALL" if game.practice_active else "SHOT SERVED",12,GOLD,bold)
-	center(Rect2(363,326,554,43),game.result_title,22,CREAM,bold)
+	draw_rect(Rect2(Vector2.ZERO,size),Color("022b232e"))
+	plate(Rect2(350,275,580,273),Color("032f26"),26,GOLD,6)
+	draw_texture_rect(mascot,Rect2(585,192,110,102),false)
+	glint(Vector2(574,249),13,GOLD)
+	glint(Vector2(708,233),9,CREAM)
+	center(Rect2(368,291,544,27),practice_banner() if game.practice_active else game.last_shot,12,GOLD,bold)
+	var title: String = game.result_title.capitalize()
+	var result_size := 34
+	while result_size>18 and display_font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,result_size).x>540:
+		result_size-=1
+	center(Rect2(363,321,554,47),title,result_size,CREAM,display_font)
 	center(Rect2(365,375,550,30),game.result_detail,13,MUTED)
 	center(Rect2(365,411,550,26),game.shot_feedback(),14,CREAM,bold)
 	if game.record_notice!="": center(Rect2(365,447,550,22),game.record_notice,11,GOLD,bold)
 	elif game.practice_active:
 		for i in range(3): button(Rect2(408+i*158,443,148,29),["1 Putt","2 Chip","3 Pitch"][i],"station:%d"%i,game.practice_station==i)
 	if game.online.active and not game.can_control_turn():
-		center(Rect2(374,487,532,43),"Saving shot…" if game.online.pending else "Waiting for "+game.players[game.player_index].tag+" to continue",15,GOLD,bold)
+		var note: String="Waiting for "+game.players[game.player_index].tag+" to decide" if game.breakfast_offer else "Next turn shortly…"
+		center(Rect2(374,487,532,43),"Saving shot…" if game.online.pending else note,15,GOLD,bold)
 	elif game.can_take_breakfast_ball():
 		button(Rect2(374,487,233,43),"PLAY IT    ↵","continue",false,true)
 		button(Rect2(619,487,287,43),"BREAKFAST BALL    B","breakfast")
+	elif game.online.active and game.online.result_delay>0:
+		center(Rect2(365,447,550,22),"Continuing in %d…"%ceili(game.online.result_delay),13,GOLD,bold)
+		button(Rect2(493,487,294,43),"CONTINUE NOW    ↵","continue",false,true)
 	else: button(Rect2(493,487,294,43),"RETRY SHOT    ↵" if game.practice_active else "CONTINUE    ↵","continue",false,true)
 
 func _score_mark(at: Vector2,relative_to_par: int) -> void:
@@ -652,9 +892,10 @@ func _scorecard() -> void:
 		return
 	buttons.clear()
 	draw_rect(Rect2(0,0,1280,800),Color(0.02,0.08,0.05,0.64))
-	panel(Rect2(95,100,1090,628 if game.state=="finished" else 565),CREAM,18)
+	plate(Rect2(95,100,1090,628 if game.state=="finished" else 565),CREAM,26,GOLD,6)
 	text(Vector2(130,148),"THE CLUBHOUSE" if game.state=="finished" else "THE SCORECARD",12,Color("647454"),bold)
-	text(Vector2(130,194),"Breakfast Balls.",38,INK,serif)
+	text(Vector2(130,194),"Final results" if game.state=="finished" else "Your scorecard",41,INK,display_font)
+	draw_texture_rect(mascot,Rect2(1047,113,90,90),false)
 	text(Vector2(755,183),game.tee_name(game.round_tees).to_upper()+" / "+("STROKE" if game.mode==0 else "SKINS"),13,INK,bold)
 	var cell: float=43.0
 	var startx: float=329.0
@@ -695,7 +936,7 @@ func _scorecard() -> void:
 	if game.players.any(func(p): return p.breakfast_used): text(Vector2(133,625),"* Breakfast Ball used · Round excluded from club records",12,Color("647454"))
 	if game.state=="finished":
 		text(Vector2(133,586),"Same time next Sunday?",14,Color("647454"))
-		if game.online.active: center(Rect2(775,593,373,44),"Leave the room above to play again.",13,INK)
+		if game.online.active: _rematch_control()
 		else: button(Rect2(844,593,304,44),"BACK TO THE CLUBHOUSE","menu",false,true)
 		_donation_footer()
 	elif game.online.active and not game.can_control_turn():
@@ -703,12 +944,19 @@ func _scorecard() -> void:
 	else:
 		button(Rect2(844,593,304,44),"FINAL RESULTS  →" if game.hole_done and game.round_position+1>=game.round_length else "NEXT TEE  →" if game.hole_done else "BACK TO PLAY","next",false,true)
 
+func _rematch_control() -> void:
+	if game.online.seat == 0 and not game.online.pending:
+		button(Rect2(844,593,304,44),"REMATCH    →","rematch",false,true)
+	else:
+		center(Rect2(720,593,428,44),"Syncing room…" if game.online.pending else "The host can start a rematch.",14,INK,bold)
+
 func _challenge_scorecard() -> void:
 	buttons.clear()
 	draw_rect(Rect2(0,0,1280,800),Color(0.02,0.08,0.05,0.64))
-	panel(Rect2(95,106,1090,622 if game.state=="finished" else 559),CREAM,18)
+	plate(Rect2(95,106,1090,622 if game.state=="finished" else 559),CREAM,26,GOLD,6)
+	draw_texture_rect(mascot,Rect2(1031,124,105,105),false)
 	text(Vector2(130,149),"DINER SPECIAL · FINAL RESULTS" if game.state=="finished" else "DINER SPECIAL · THE SCORECARD",12,Color("647454"),bold)
-	text(Vector2(130,195),"Closest to pin.",38,INK,serif)
+	text(Vector2(130,195),"Closest to pin",43,INK,display_font)
 	text(Vector2(130,225),"100 points minus feet from the cup (rounded up) · Missed green: 0",14,Color("647454"))
 	panel(Rect2(122,243,1038,38),INK,5)
 	text(Vector2(139,268),"GOLFER",12,CREAM,bold)
@@ -735,7 +983,7 @@ func _challenge_scorecard() -> void:
 	var message: String=game.winners_text() if game.state=="finished" else game.hole_message if game.hole_done else "One shot per golfer. Highest three-hole total wins."
 	text(Vector2(133,553),message,16,INK,bold)
 	if game.state=="finished":
-		if game.online.active: center(Rect2(720,593,428,44),"Leave the room above to play again.",13,INK)
+		if game.online.active: _rematch_control()
 		else:
 			button(Rect2(133,593,284,44),"ANOTHER SERVING","retrychallenge",false,true)
 			button(Rect2(844,593,304,44),"BACK TO THE CLUBHOUSE","menu")
@@ -748,8 +996,9 @@ func _challenge_scorecard() -> void:
 func _pause() -> void:
 	buttons.clear()
 	draw_rect(Rect2(0,0,1280,800),Color(0.02,0.08,0.05,0.65))
-	panel(Rect2(425,245,430,304),INK,18,GOLD)
-	center(Rect2(450,275,380,47),"Coffee break.",36,CREAM,serif)
+	plate(Rect2(425,245,430,374),INK,30,GOLD)
+	draw_texture_rect(mascot,Rect2(590,180,100,100),false)
+	center(Rect2(450,275,380,47),"Coffee break",35,CREAM,display_font)
 	if game.focus_paused: center(Rect2(444,316,392,25),"Paused when you left the game.",13,MUTED)
 	button(Rect2(464,349,352,46),"BACK TO THE FAIRWAY","resume",false,true)
 	button(Rect2(464,410,352,42),"How to swing","help")
@@ -760,7 +1009,7 @@ func _help() -> void:
 	draw_rect(Rect2(0,0,1280,800),Color(0.02,0.08,0.05,0.8))
 	panel(Rect2(228,70,824,665),CREAM,18)
 	text(Vector2(269,120),"THE BREAKFAST BALLS FIELD GUIDE",12,Color("6a775b"),bold)
-	text(Vector2(269,171),"A little touch goes a long way.",32,INK,serif)
+	text(Vector2(269,171),"A little touch goes a long way",38,INK,display_font)
 	button(Rect2(269,192,250,34),"Keyboard","input:0",game.input_style==0)
 	button(Rect2(533,192,330,34),"Mouse & Trackpad","input:1",game.input_style==1)
 	var rows: Array=[
@@ -769,10 +1018,12 @@ func _help() -> void:
 		["BUILD POWER", "Hold SPACE. Power keeps building; past 100% loses contact." if game.input_style==0 else "Click near the TOP of the gold pad. Hold the click and pull down."],
 		["TIME CONTACT", "Release SPACE with the face needle centered. A / D adjusts path." if game.input_style==0 else "Return toward your start; release the click with the needle centered."],
 		["FIND YOUR TOUCH", "Pitch flies higher and stops sooner. Chip flies low and runs out."],
-		["READ THE DISTANCE", "Putter readouts use feet. Estimates are affected by break and hazards."],
-		["KEEP THE CHALLENGE", "Rough / sand speed up contact. Wind, slope and spin still matter."],
-		["PRACTICE & PLAY", "Practice: R retries; 1 / 2 / 3 switches shots. Rounds: water / OB +1."]
+		["PLAN YOUR SHOT", "Click the map or power bar. During the pause, release in green for pure contact. C clears."],
+		["READ THE DOTS", "Dots estimate clean carry or putt break. Allow for trees, bounce and roll."],
+		["PRACTICE & PLAY", "R retries a drill. 1 / 2 / 3 switches stations. F speeds up local shots."]
 	]
+	if game.online.active:
+		rows[7]=["WATCH THE GROUP", "While watching, press V to switch between golfer, flyover and green views."]
 	for i in range(rows.size()):
 		var y: float=252+i*49
 		text(Vector2(269,y),rows[i][0],12,INK,bold)
@@ -796,9 +1047,23 @@ func _input(event: InputEvent) -> void:
 	var click: bool = event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed
 	var key_press: bool = event is InputEventKey and event.pressed and not event.echo
 	if reading_book and _can_read_book():
-		if click or (key_press and event.keycode in [KEY_M,KEY_ESCAPE,KEY_ENTER]):
+		if click and yardage_book.plan_at(game,event.position,ENLARGED_BOOK):
+			queue_redraw()
+		elif click or (key_press and event.keycode in [KEY_M,KEY_ESCAPE,KEY_ENTER]):
 			reading_book=false
 			queue_redraw()
+		get_viewport().set_input_as_handled()
+		return
+	if setting_power and event is InputEventMouse:
+		if event is InputEventMouseMotion:
+			set_power_at(POWER_BAR,event.position.x)
+		elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:
+			setting_power=false
+		get_viewport().set_input_as_handled()
+		return
+	if click and game.can_plan() and POWER_BAR.has_point(event.position):
+		setting_power=true
+		set_power_at(POWER_BAR,event.position.x)
 		get_viewport().set_input_as_handled()
 		return
 	var wants_book: bool = (key_press and event.keycode == KEY_M) or (click and Rect2(_book_corner(), yardage_book.CARD_SIZE).has_point(event.position))
@@ -813,14 +1078,34 @@ func _input(event: InputEvent) -> void:
 			if buttons[i][0].has_point(event.position):
 				_action(buttons[i][1]); get_viewport().set_input_as_handled(); return
 
+func reset_golfer_picks() -> void:
+	golfer_picks.clear()
+	just_unlocked=false
+
+func _pick_golfer(identity: int) -> void:
+	if game.state!="menu" or identity<0 or identity>=Data.GOLFERS.size(): return
+	if identity==Data.BENGAL and not game.bengal_unlocked: return
+	game.roster[game.active_slot]=identity
+	just_unlocked=false
+	if game.bengal_unlocked: return
+	# Keep the last five picks so a mistype can be followed by an immediate retry.
+	golfer_picks.append(identity)
+	if golfer_picks.size()>BENGAL_CODE.size(): golfer_picks.pop_front()
+	if golfer_picks==BENGAL_CODE:
+		golfer_picks.clear()
+		game.roster[game.active_slot]=Data.BENGAL
+		just_unlocked=true
+		game.unlock_bengal()
+
 func _action(action: String) -> void:
 	var parts: PackedStringArray=action.split(":")
 	var value: int=int(parts[1]) if parts.size()>1 else 0
 	if game.online.active:
-		var local_actions: Array=["help","closehelp","sound","input","overview","feedback"]
-		var turn_actions: Array=["shotstyle","club","selectclub","spin","continue","breakfast","next"]
+		var local_actions: Array=["help","closehelp","sound","input","overview","feedback","rematch"]
+		var turn_actions: Array=["shotstyle","club","selectclub","spin","continue","breakfast","next","free"]
 		if not parts[0] in local_actions:
 			if not parts[0] in turn_actions or not game.can_control_turn(): return
+	if parts[0]!="golfer": reset_golfer_picks()
 	match parts[0]:
 		"feedback": game.player_feedback.open_form()
 		"settings":
@@ -837,8 +1122,9 @@ func _action(action: String) -> void:
 		"mode": game.mode=value; game.player_count=maxi(2,game.player_count) if value==1 else game.player_count
 		"holes": game.round_length=value
 		"nine": game.nine_side=value
+		"trio": game.amen_corner=value==1
 		"slot": game.active_slot=value
-		"golfer": game.roster[game.active_slot]=value
+		"golfer": _pick_golfer(value)
 		"play": game.begin_name_entry()
 		"confirmname": game._accept_name_entry()
 		"leaderboard": game.record_tees=game.tees; game.state="leaderboard"; game.shared_records.refresh()
@@ -855,10 +1141,13 @@ func _action(action: String) -> void:
 		"club": game.change_club(value)
 		"selectclub":
 			game.select_club(value)
-		"spin":
-			if game.state=="aim" and not game.dragging and not game.keyboard_charge: game.spin=(game.spin+2)%3-1
+		"spin": game.change_spin()
+		"free": game.plan_power(0.0)
+		"speed": game.toggle_speed()
+		"skip": game.end_replay()
 		"overview":
-			if game.state=="aim": game.overview=not game.overview
+			if game.online.active: game.online.cycle_view()
+			elif game.state=="aim": game.overview=not game.overview
 		"continue": game.advance_turn()
 		"breakfast": game.take_breakfast_ball()
 		"retrychallenge":
@@ -867,6 +1156,7 @@ func _action(action: String) -> void:
 			if game.state=="aim" and not game.practice_active:
 				game.cancel_swing_input(); game.score_return="aim"; game.state="scorecard"
 		"next": game.next_hole()
+		"rematch": game.online.request_rematch()
 		"pause":
 			game.pause_play()
 		"resume": game.resume_play()

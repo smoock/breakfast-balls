@@ -44,20 +44,31 @@ func _draw() -> void:
 	_contours(extent.intersection(ground), 2.0 if not detail else 1.0)
 	_woodland()
 	_routing()
-	var pin: Vector3 = target_course.pin
-	var green := Vector4(pin.x, pin.z, target_course.green_radii.x, target_course.green_radii.y)
+	_green()
 	var tee: Vector3 = target_course.tee
-	var gc := _project(Vector2(pin.x, pin.z))
-	var gr := Vector2(green.z, green.w) * units
-	_oval(gc, gr + Vector2.ONE * 1.8 * units, Color("#99b882"))
-	_oval(gc, gr, GREEN, GREEN_EDGE, 0.65)
-	if detail:
-		var green_box := Rect2(Vector2(pin.x-green.z, pin.z-green.w), 2.0 * Vector2(green.z, green.w))
-		_contours(green_box.intersection(extent), 0.15, green)
 	_oval(_project(Vector2(tee.x, tee.z)), Vector2(8,5) * units, Color("#abbf83"), GREEN_EDGE, 0.65)
 	for e: Vector4 in target_course.bunkers:
 		_sand(e)
 	_water()
+	for bridge: Vector4 in target_course.bridges:
+		_bridge(bridge)
+
+func _green() -> void:
+	var radii: Vector2 = target_course.green_radii
+	var collar := 1.0 + 1.8/minf(radii.x, radii.y)
+	var edge := PackedVector2Array()
+	var fringe := PackedVector2Array()
+	var samples := 96 if detail else 48
+	for i in range(samples):
+		var uv := Vector2.from_angle(TAU*i/samples)
+		edge.append(_project(target_course.green_point(uv)))
+		fringe.append(_project(target_course.green_point(uv*collar)))
+	draw_colored_polygon(fringe, Color("#99b882"))
+	draw_colored_polygon(edge, GREEN)
+	if detail:
+		_contours(target_course.green_bounds.intersection(extent), 0.15, true)
+	edge.append(edge[0])
+	draw_polyline(edge, GREEN_EDGE, 0.65, true)
 
 func _oval(center: Vector2, radii: Vector2, fill: Color, ink := Color.TRANSPARENT, pen := 0.7) -> void:
 	var ring := PackedVector2Array()
@@ -161,52 +172,65 @@ func _routing() -> void:
 			draw_polyline(right, Color("#688c64"), 0.55, true)
 
 func _sand(e: Vector4) -> void:
-	var center := _project(Vector2(e.x, e.y))
+	var edge := PackedVector2Array()
+	var samples := 64 if detail else 32
+	for i in range(samples):
+		var uv := Vector2.from_angle(TAU*i/samples)
+		edge.append(_project(target_course.bunker_point(e, uv)))
+	var bounds := Rect2(edge[0], Vector2.ZERO)
+	for point in edge: bounds = bounds.expand(point)
+	if not bounds.intersects(Rect2(Vector2.ZERO,page)): return
+	draw_colored_polygon(edge, SAND)
+	edge.append(edge[0])
+	draw_polyline(edge, SAND_EDGE, 0.75, true)
 	var radii := Vector2(e.z, e.w)*units
-	if not Rect2(center-radii,radii*2.0).intersects(Rect2(Vector2.ZERO,page)): return
-	_oval(center, radii, SAND, SAND_EDGE, 0.75)
 	if minf(radii.x,radii.y) < 2.1: return
 	var marks := PackedVector2Array()
 	var count := clampi(roundi((radii.x+radii.y)*0.48), 3, 22)
 	for i in range(count):
 		var a := lerpf(0.12, 2.70, (i+0.5)/count)
-		var edge := Vector2.from_angle(a)*radii
-		marks.append(center + edge*0.84)
-		marks.append(center + edge*0.69 + Vector2(0.32,-0.25))
+		var uv := Vector2.from_angle(a)
+		marks.append(_project(target_course.bunker_point(e, uv*0.84)))
+		marks.append(_project(target_course.bunker_point(e, uv*0.69)))
 	draw_multiline(marks, Color("#ad905b"), 0.72, true)
 
 func _water() -> void:
-	var creek: PackedVector2Array = target_course.creek_points
-	# The final pond ellipses are the creek's round control points. Draw that
-	# continuous, 4.5 m radius channel as a single shoreline.
-	var pond_count: int = target_course.ponds.size()-creek.size()
-	for i in range(pond_count):
-		var e: Vector4 = target_course.ponds[i]
-		var c := _project(Vector2(e.x,e.y))
-		var r := Vector2(e.z,e.w)*units
-		if not Rect2(c-r,r*2.0).intersects(Rect2(Vector2.ZERO,page)): continue
-		_oval(c,r,WATER,WATER_EDGE,0.85)
-		if minf(r.x,r.y) > 3:
-			var rim := PackedVector2Array()
-			for step in range(20):
-				var a := lerpf(3.45,5.42,step/19.0)
-				rim.append(c+Vector2.from_angle(a)*r*0.82)
-			draw_polyline(rim, Color("#b5d1c8"), 0.8, true)
-	if creek.size() < 2: return
 	var path := PackedVector2Array()
-	for p in creek: path.append(_project(p))
-	var water_width := 9.0*units
-	for rim in [true,false]:
-		var ink := WATER_EDGE if rim else WATER
-		var pen := water_width + (0.8 if rim else 0.0)
-		draw_polyline(path, ink, pen, true)
-		draw_circle(path[0], pen*0.5, ink, true, -1.0, true)
-		draw_circle(path[-1], pen*0.5, ink, true, -1.0, true)
+	for p in target_course.creek_points: path.append(_project(p))
+	# Ink the whole bank before filling the water. Overlapping pond lobes
+	# merge into one lake and the creek joins it without an interior seam.
+	for inset: float in [-0.6, 0.0, 0.8]:
+		var ink := WATER_EDGE if inset < 0 else Color("#b5d1c8") if inset == 0 else WATER
+		for e: Vector4 in target_course.ponds:
+			var center := _project(Vector2(e.x,e.y))
+			var radii := Vector2(e.z,e.w)*units - Vector2.ONE*inset
+			if minf(radii.x,radii.y) < 0.1: continue
+			if not Rect2(center-radii,radii*2.0).intersects(Rect2(Vector2.ZERO,page)): continue
+			_oval(center, radii, ink)
+		if path.size() < 2: continue
+		var radius: float = maxf(0.35, target_course.creek_radius*units - inset)
+		draw_polyline(path, ink, 2.0*radius, true)
+		for point in path:
+			draw_circle(point, radius, ink, true, -1.0, true)
 
-func _contours(bounds: Rect2, interval: float, green := Vector4.ZERO) -> void:
+func _bridge(span: Vector4) -> void:
+	var center := _project(Vector2(span.x, span.y))
+	var half := Vector2(span.z, span.w)*units
+	var a := center-half
+	var b := center+half
+	var width := maxf(2.6, 2.45*units)
+	var coping := Color("#80684a")
+	draw_line(a, b, coping, width, true)
+	draw_line(a, b, Color("#e7c996"), width-1.2, true)
+	if width >= 5.0:
+		var sill := half.orthogonal().normalized() * (width*0.5 + 0.8)
+		for end in [a,b]:
+			draw_line(end-sill, end+sill, coping, 0.85, true)
+
+func _contours(bounds: Rect2, interval: float, green := false) -> void:
 	if not bounds.has_area(): return
-	# March the same height function as the ball. Green contours are trimmed to
-	# the putting ellipse and are subsequently covered by any higher-priority lie.
+	# March the same height function as the ball. Clip the fine contours in
+	# the course's unit disk, then map the cut points back to the green edge.
 	var cols := clampi(ceili(bounds.size.x*units/6.5), 4, 56)
 	var rows := clampi(ceili(bounds.size.y*units/6.5), 4, 64)
 	var step := bounds.size/Vector2(cols,rows)
@@ -241,11 +265,9 @@ func _contours(bounds: Rect2, interval: float, green := Vector4.ZERO) -> void:
 				for i in range(0,pts.size()-1,2):
 					var v := pts[i]
 					var w := pts[i+1]
-					if green.z > 0:
-						var center := Vector2(green.x,green.y)
-						var rad := Vector2(green.z,green.w)
-						var start := (v-center)/rad
-						var delta := (w-v)/rad
+					if green:
+						var start: Vector2 = target_course.green_uv(v)
+						var delta: Vector2 = target_course.green_uv(w)-start
 						var length_sq := delta.length_squared()
 						if length_sq < 0.0000001: continue
 						var proj := start.dot(delta)
@@ -255,9 +277,9 @@ func _contours(bounds: Rect2, interval: float, green := Vector4.ZERO) -> void:
 						var lo := maxf(0.0,(-proj-dist)/length_sq)
 						var hi := minf(1.0,(-proj+dist)/length_sq)
 						if lo >= hi: continue
-						w = pts[i].lerp(pts[i+1],hi)
-						v = pts[i].lerp(pts[i+1],lo)
+						if hi < 1.0: w = target_course.green_point(start+delta*hi)
+						if lo > 0.0: v = target_course.green_point(start+delta*lo)
 					lines.append(_project(v))
 					lines.append(_project(w))
 	if lines.size() >= 2:
-		draw_multiline(lines, Color("#7697679c") if green.z > 0 else CONTOUR, 0.7, true)
+		draw_multiline(lines, Color("#7697679c") if green else CONTOUR, 0.7, true)

@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { RoomService, RoomError, RECOVER_AFTER_MS, ROOM_TTL_SECONDS, publicRoom } from '../server/rooms.mjs';
+import { RoomService, RoomError, PRESENCE_MS, RECOVER_AFTER_MS, ROOM_TTL_SECONDS, publicRoom } from '../server/rooms.mjs';
 import { MemoryLeaderboardStore } from '../server/leaderboard-store.mjs';
 import { LeaderboardService } from '../server/leaderboard.mjs';
-import { MemoryRoomStore } from '../server/memory-store.mjs';
 import { productionStore, RedisRoomStore } from '../server/redis-store.mjs';
 import { roomHTTP } from '../server/http.mjs';
 
@@ -45,6 +44,10 @@ async function started() {
   await act(f, f.host, 'start', snapshot(f.room));
   return f;
 }
+const poll = (f, player, fields = {}) => f.service.handle({
+  op: 'poll', code: f.host.code, token: player.token, revision: f.room.revision, ...fields,
+});
+const leave = (f, player) => f.service.handle({ op: 'leave', code: f.host.code, token: player.token });
 const rejects = (promise, status, error) => assert.rejects(promise, e => e instanceof RoomError && e.status === status && e.error === error);
 
 test('create, join, and reconnect keep identity private and normalize input', async () => {
@@ -82,6 +85,159 @@ test('concurrent joins do not exceed four seats', async () => {
     code: f.host.code, name: `EXTRA${i}`, golfer: i + 2 })));
   assert.equal(results.filter(r => r.status === 'fulfilled').length, 2);
   assert.equal((await f.store.get(f.host.code)).seats.length, 4);
+});
+
+test('lobby leave frees the seat, promotes the next host and closes an empty room', async () => {
+  const f = await joined();
+  const third = await f.service.handle({ op: 'join', code: f.host.code, name: 'THIRD', golfer: 2 });
+  assert.deepEqual(await leave(f, f.host), { left: true });
+  await rejects(poll(f, f.host), 401, 'invalid_token');
+  const promoted = await poll(f, f.guest);
+  assert.equal(promoted.seat, 0);
+  assert.equal(promoted.room.revision, third.room.revision + 1);
+  assert.deepEqual(promoted.room.seats.map(s => s.name), ['BIRDY', 'THIRD']);
+  assert.equal((await poll(f, third)).seat, 1);
+  await leave(f, third);
+  await leave(f, f.guest);
+  await rejects(poll(f, f.guest), 404, 'room_not_found');
+});
+
+test('host can free a stale lobby seat, guests can replace a stale host only', async () => {
+  const f = await joined();
+  const third = await f.service.handle({ op: 'join', code: f.host.code, name: 'THIRD', golfer: 2 });
+  f.room = third.room;
+  const remove = (player, target) => act(f, player, 'remove', null, { target });
+  await rejects(remove(f.host, 1), 409, 'still_present');
+  await rejects(remove(f.guest, 0), 409, 'still_present');
+  f.tick(PRESENCE_MS - 1);
+  assert.equal((await poll(f, third)).room.seats[0].presence, 'ready');
+  f.tick(1);
+  assert.equal((await poll(f, third)).room.seats[0].presence, 'away');
+  await rejects(remove(third, 1), 403, 'host_only');
+  const promoted = await remove(third, 0);
+  assert.equal(promoted.seat, 1);
+  assert.deepEqual(promoted.room.seats.map(s => s.presence), ['away', 'ready']);
+  await rejects(poll(f, f.host), 401, 'invalid_token');
+  assert.equal((await remove(third, 0)).seat, 0);
+  const newcomer = await f.service.handle({ op: 'join', code: f.host.code, name: 'NEXT', golfer: 3 });
+  f.room = newcomer.room;
+  f.tick(PRESENCE_MS);
+  const updated = await remove(third, 1);
+  assert.deepEqual(updated.room.seats.map(s => s.name), ['THIRD']);
+  await rejects(poll(f, newcomer), 401, 'invalid_token');
+});
+
+test('a stale lobby seat cannot count as ready at tee-off', async () => {
+  const f = await joined();
+  f.tick(PRESENCE_MS);
+  await rejects(act(f, f.host, 'start', snapshot(f.room)), 409, 'not_ready');
+  await poll(f, f.guest);
+  await act(f, f.host, 'start', snapshot(f.room));
+  assert.equal(f.room.status, 'playing');
+});
+
+test('prep and throttled reactions expire independently of the room revision, snapshot and TTL', async () => {
+  const f = await started();
+  const initial = await f.store.get(f.host.code);
+  const prep = { club: 5, spin: 1, aim: -0.215, shot_style: 0 };
+  assert.equal((await poll(f, f.guest, { prep })).room.prep, undefined);
+  assert.equal((await poll(f, f.host, { prep, revision: f.room.revision - 1 })).room.prep, undefined);
+  assert.equal((await poll(f, f.host, { prep: { ...prep, aim: Infinity }, reaction: 4 })).room.prep, undefined);
+  const active = await poll(f, f.host, { prep: { ...prep, extra: 'ignore' } });
+  assert.deepEqual(active.room.prep, prep);
+  assert.deepEqual(active.room.reactions, []);
+  const watching = await poll(f, f.guest, { reaction: 0 });
+  assert.deepEqual(watching.room.prep, prep);
+  const [cheer] = watching.room.reactions;
+  assert.deepEqual(cheer, { id: cheer.id, seat: 1, reaction: 0 });
+  assert.equal(typeof cheer.id, 'string');
+  f.tick(999);
+  assert.deepEqual((await poll(f, f.guest, { reaction: 1 })).room.reactions, [cheer]);
+  f.tick(1);
+  const second = (await poll(f, f.guest, { reaction: 3 })).room.reactions[0];
+  assert.notEqual(second.id, cheer.id);
+  assert.equal(second.reaction, 3);
+  const both = (await poll(f, f.host, { reaction: 2 })).room.reactions;
+  assert.deepEqual(both.map(r => r.seat), [0, 1]);
+  f.tick(5000);
+  const expired = await poll(f, f.guest);
+  assert.equal(expired.room.prep, undefined);
+  assert.deepEqual(expired.room.reactions, []);
+  assert.deepEqual(await f.store.get(f.host.code), initial);
+  f.tick(ROOM_TTL_SECONDS * 1000 - 6001);
+  const alive = await poll(f, f.guest);
+  assert.deepEqual(alive.room.seats.map(s => s.presence), ['away', 'ready']);
+  assert.equal(alive.room.revision, initial.revision);
+  f.tick(1);
+  await rejects(poll(f, f.guest), 404, 'room_not_found');
+});
+
+test('cover protects a present owner and lets one proxy play only the absent golfer until advance', async () => {
+  const f = await started();
+  await rejects(act(f, f.guest, 'cover'), 409, 'still_present');
+  const left = await leave(f, f.host);
+  assert.equal(left.room.revision, f.room.revision);
+  assert.deepEqual(left.room.seats.map(s => s.presence), ['away', 'ready']);
+  await act(f, f.guest, 'cover');
+  assert.equal(f.room.coverSeat, 1);
+  assert.equal(f.room.snapshot.player_index, 0);
+  const prep = { club: 10, spin: 0, aim: 1.1, shot_style: 1 };
+  assert.deepEqual((await poll(f, f.guest, { prep })).room.prep, prep);
+  const shot = structuredClone(f.room.snapshot);
+  shot.state = 'flight'; shot.players[0].strokes++;
+  await rejects(act(f, f.host, 'shot', shot), 403, 'not_your_turn');
+  const invalid = structuredClone(shot);
+  invalid.players[1].strokes++;
+  await rejects(act(f, f.guest, 'shot', invalid), 400, 'invalid_transition');
+  await act(f, f.guest, 'shot', shot);
+  assert.equal(f.room.prep, undefined);
+  await rejects(act(f, f.host, 'reclaim'), 409, 'invalid_phase');
+  await act(f, f.guest, 'settle', { ...shot, state: 'result', breakfast_offer: true });
+  const retry = structuredClone(f.room.snapshot);
+  retry.state = 'aim'; retry.breakfast_offer = false;
+  retry.players[0].strokes = 0; retry.players[0].breakfast_used = true;
+  await act(f, f.guest, 'breakfast', retry);
+  assert.equal(f.room.coverSeat, 1);
+  assert.equal(f.room.prep, undefined);
+  retry.state = 'flight'; retry.players[0].strokes++;
+  await act(f, f.guest, 'shot', retry);
+  await act(f, f.guest, 'settle', { ...retry, state: 'result' });
+  await act(f, f.guest, 'advance', { ...retry, state: 'aim', player_index: 1 });
+  assert.equal(f.room.coverSeat, undefined);
+  assert.deepEqual(f.room.snapshot.players.map(p => p.strokes), [1, 0]);
+});
+
+test('taking cover loses a race with the original golfer reconnecting before commit', async () => {
+  const f = await started();
+  f.tick(PRESENCE_MS);
+  const save = f.store.compareAndSet.bind(f.store);
+  f.store.compareAndSet = async (...args) => {
+    await poll(f, f.host);
+    return save(...args);
+  };
+  await rejects(act(f, f.guest, 'cover'), 409, 'still_present');
+  const after = await poll(f, f.host);
+  assert.equal(after.room.coverSeat, undefined);
+  assert.equal(after.room.revision, f.room.revision);
+});
+
+test('another guest can replace an absent proxy and the original golfer can explicitly reclaim', async () => {
+  const f = await joined();
+  const third = await f.service.handle({ op: 'join', code: f.host.code, name: 'THIRD', golfer: 2 });
+  f.room = third.room;
+  await act(f, f.host, 'start', snapshot(f.room));
+  f.tick(PRESENCE_MS);
+  await act(f, f.guest, 'cover');
+  await rejects(act(f, third, 'cover'), 409, 'still_present');
+  await rejects(act(f, third, 'reclaim'), 403, 'not_your_turn');
+  await leave(f, f.guest);
+  await act(f, third, 'cover');
+  assert.equal((await poll(f, f.host)).room.coverSeat, 2);
+  await act(f, f.host, 'reclaim');
+  assert.equal(f.room.coverSeat, undefined);
+  const shot = { ...f.room.snapshot, state: 'flight' };
+  await rejects(act(f, third, 'shot', shot), 403, 'not_your_turn');
+  await act(f, f.host, 'shot', shot);
 });
 
 test('turn ownership, stale revisions, and duplicate action retry', async () => {
@@ -203,6 +359,59 @@ test('scorecard and next-hole actions require complete hole and correct owner', 
   assert.equal(f.room.snapshot.hole_index, 2);
 });
 
+test('cover at result and at scorecard ends on each advance even when the active golfer stays the same', async () => {
+  const f = await started();
+  const stored = await f.store.get(f.host.code);
+  stored.snapshot.state = 'result';
+  stored.snapshot.player_index = 1;
+  for (const p of stored.snapshot.players) { p.strokes = 3; p.done = true; }
+  await f.store.compareAndSet(stored.code, stored.revision, stored);
+  f.room = publicRoom(stored);
+  await leave(f, f.guest);
+  await act(f, f.host, 'cover');
+  assert.equal(f.room.coverSeat, 0);
+  const card = { ...structuredClone(f.room.snapshot), state: 'scorecard', hole_done: true };
+  for (const p of card.players) p.scores.push(3);
+  await act(f, f.host, 'advance', card);
+  assert.equal(f.room.coverSeat, undefined);
+  const next = { ...structuredClone(card), state: 'aim', hole_done: false, player_index: 0,
+    round_position: 1, hole_index: card.round_holes[1] };
+  for (const p of next.players) { p.strokes = 0; p.done = false; }
+  await rejects(act(f, f.host, 'next', next), 403, 'not_your_turn');
+  await act(f, f.host, 'cover');
+  await act(f, f.host, 'next', next);
+  assert.equal(f.room.coverSeat, undefined);
+  assert.equal(f.room.snapshot.round_position, 1);
+});
+
+test('only the host can rematch from a finished room, keeping seats but resetting scores and cues', async () => {
+  const f = await started();
+  const firstTee = snapshot(f.room);
+  await rejects(act(f, f.host, 'rematch', firstTee), 409, 'not_ready');
+  await poll(f, f.guest, { reaction: 1 });
+  const stored = await f.store.get(f.host.code);
+  Object.assign(stored.snapshot, { state: 'scorecard', player_index: 1, round_position: 2,
+    hole_index: stored.snapshot.round_holes[2], hole_done: true });
+  for (const p of stored.snapshot.players) { p.done = true; p.scores = [3, 4, 5]; }
+  await f.store.compareAndSet(stored.code, stored.revision, stored);
+  f.room = publicRoom(stored);
+  await act(f, f.guest, 'next', { ...stored.snapshot, state: 'finished' });
+  const final = f.room;
+  await rejects(act(f, f.guest, 'rematch', firstTee), 403, 'host_only');
+  const dirty = structuredClone(firstTee);
+  dirty.players[0].scores = [3, 4, 5];
+  await rejects(act(f, f.host, 'rematch', dirty), 400, 'invalid_transition');
+  await act(f, f.host, 'rematch', firstTee);
+  const resumed = await poll(f, f.guest);
+  assert.equal(resumed.seat, 1);
+  assert.equal(resumed.room.status, 'playing');
+  assert.equal(resumed.room.revision, final.revision + 1);
+  assert.deepEqual(resumed.room.seats, final.seats);
+  assert.deepEqual(resumed.room.reactions, []);
+  assert.deepEqual(resumed.room.snapshot, firstTee);
+  await rejects(act(f, f.guest, 'next', final.snapshot, { revision: final.revision }), 409, 'stale_revision');
+});
+
 test('pin challenge normalizes holes and tees to game rules', async () => {
   const f = await joined(fixture(), { mode: 2, holes: 18, nine: 1, tees: 1 });
   assert.deepEqual(f.room.config, { mode: 2, holes: 3, nine: 1, tees: 0 });
@@ -252,6 +461,26 @@ test('production requires Redis, and REST store uses atomic CAS without leaking 
   await rejects(failed.get('ABC234'), 503, 'storage_unavailable');
 });
 
+test('Redis activity uses separate expiring keys and guards a seat change against reconnection', async () => {
+  const room = { code: 'ABC234', seats: [{ tokenHash: 'one' }, { tokenHash: 'two' }] };
+  const update = { at: 50000, away: false };
+  const commands = [];
+  const store = new RedisRoomStore({ url: 'https://test.upstash.io', token: 'secret', fetchImpl: async (_url, options) => {
+    const command = JSON.parse(options.body);
+    commands.push(command);
+    const result = command.includes('bb:room:ABC234') ? 0 : [null, JSON.stringify(update)];
+    return { ok: true, json: async () => ({ result }) };
+  } });
+  const activity = await store.activity(room, 1, update);
+  assert.deepEqual(activity, new Map([['two', update]]));
+  assert.equal(commands[0][0], 'EVAL');
+  assert.deepEqual(commands[0].slice(2), [2, 'bb:live:ABC234:one', 'bb:live:ABC234:two', 2, JSON.stringify(update), 1000, PRESENCE_MS]);
+  await store.activity(room);
+  assert.deepEqual(commands[1], ['MGET', 'bb:live:ABC234:one', 'bb:live:ABC234:two']);
+  assert.equal(await store.compareAndSet(room.code, 4, { revision: 5 }, ['two'], 50000), false);
+  assert.deepEqual(commands[2].slice(2), [2, 'bb:room:ABC234', 'bb:live:ABC234:two', 4, '{"revision":5}', ROOM_TTL_SECONDS, 50000 - PRESENCE_MS]);
+});
+
 test('HTTP rejects cross-origin requests, non-JSON, oversized body, and unsupported methods', async t => {
   const f = fixture();
   const server = createServer(roomHTTP(() => f.service));
@@ -285,6 +514,12 @@ test('live Redis REST executes Lua CAS and simultaneous shot authorization', { s
   const guest = await service.handle({ op: 'join', code: host.code, name: 'GUEST', golfer: 1 }, ip);
   const start = await service.handle({ op: 'start', code: host.code, token: host.token, revision: guest.room.revision,
     actionId: 'redis-live-start', snapshot: snapshot(guest.room) }, ip);
+  const prep = { club: 3, aim: 0.2, spin: 1, shot_style: 0 };
+  await service.handle({ op: 'poll', code: host.code, token: host.token, revision: start.room.revision, prep }, ip);
+  const watching = await service.handle({ op: 'poll', code: host.code, token: guest.token, reaction: 2 }, ip);
+  assert.deepEqual(watching.room.prep, prep);
+  assert.equal(watching.room.reactions[0].reaction, 2);
+  assert.equal(watching.room.revision, start.room.revision);
   const shot = structuredClone(start.room.snapshot);
   shot.state = 'flight'; shot.players[0].strokes = 1;
   const send = actionId => service.handle({ op: 'shot', code: host.code, token: host.token,
@@ -297,6 +532,12 @@ test('live Redis REST executes Lua CAS and simultaneous shot authorization', { s
   assert.equal(persisted.room.snapshot.state, 'flight');
   assert.equal(persisted.room.snapshot.players[0].strokes, 1);
   assert.equal(JSON.stringify(persisted).includes(host.token), false);
+  const settled = await service.handle({ op: 'settle', code: host.code, token: host.token, revision: persisted.room.revision,
+    actionId: 'redis-live-settle', snapshot: { ...shot, state: 'result' } }, ip);
+  await service.handle({ op: 'leave', code: host.code, token: host.token }, ip);
+  const covered = await service.handle({ op: 'cover', code: host.code, token: guest.token, revision: settled.room.revision,
+    actionId: 'redis-live-cover' }, ip);
+  assert.equal(covered.room.coverSeat, 1);
 });
 
 test('accepted online ace reaches the shared book once after keep, including request replay', async () => {
@@ -312,4 +553,39 @@ test('accepted online ace reaches the shared book once after keep, including req
   await f.service.handle(request);
   assert.equal((await f.store.readRecords()).championship.hole_in_ones.value,1);
   assert.equal((await f.store.get(f.host.code)).recordEvents.length,0);
+});
+
+test('keeping an ace on the same hole in a rematch counts once per round, including retries', async () => {
+  const f = await started();
+  for (let round = 1; round <= 2; round++) {
+    if (round === 2) {
+      const finished = await f.store.get(f.host.code);
+      finished.status = 'finished';
+      finished.snapshot.state = 'finished';
+      await f.store.compareAndSet(f.host.code, finished.revision, finished);
+      await act(f, f.host, 'rematch', snapshot(f.room));
+    }
+    const shot = structuredClone(f.room.snapshot);
+    shot.state = 'flight';
+    shot.players[0].strokes = 1;
+    await act(f, f.host, 'shot', shot);
+    shot.players[0].done = true;
+    await act(f, f.host, 'settle', { ...shot, state: 'result' });
+    const next = { ...shot, state: 'aim', player_index: 1 };
+    const retry = { actionId: `rematch-ace-${round}`, revision: f.room.revision };
+    await act(f, f.host, 'advance', next, retry);
+    await act(f, f.host, 'advance', next, retry);
+    assert.equal((await f.store.readRecords()).championship.hole_in_ones.value, round);
+    assert.deepEqual((await f.store.get(f.host.code)).recordEvents, []);
+  }
+});
+
+test('rooms preserve Bengal Benedict and reject unknown golfer IDs', async () => {
+  const f = await joined();
+  const request = { op: 'join', code: f.host.code, name: 'BEN' };
+  await rejects(f.service.handle({ ...request, golfer: 9 }), 400, 'invalid_player');
+  f.room = (await f.service.handle({ ...request, golfer: 8 })).room;
+  assert.equal(f.room.seats[2].golfer, 8);
+  await act(f, f.host, 'start', snapshot(f.room));
+  assert.equal(f.room.snapshot.players[2].golfer, 8);
 });
