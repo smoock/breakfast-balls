@@ -10,6 +10,7 @@ const WebBridge=preload("res://game/web_bridge.gd")
 const OnlineSession=preload("res://game/online_session.gd")
 const YARD: float = 0.9144
 const ADDRESS_GRIP:=Vector3(0,1.00,-0.42)
+const HAND_SPACING := 0.036
 const ADDRESS_SHAFT:=Vector3(0.10,-0.90,-0.66)
 const BALL_RADIUS := 0.075
 const BALL_GROUND_CLEARANCE := 0.22
@@ -544,7 +545,6 @@ func _build_golfer() -> void:
 	swing_parts.clear()
 	golfer=Character.new()
 	add_child(golfer)
-	golfer.scale=Vector3.ONE*1.3
 	var identity: int=roster[player_index] if players.is_empty() else players[player_index].golfer
 	golfer.configure(identity,Color(Data.GOLFERS[identity][2]),swing_parts)
 	_pose_swing(0)
@@ -562,10 +562,10 @@ func _pose_swing(angle: float, downswing: bool=false, strength: float=1.0) -> vo
 	var chest_turn:=turn*(-1.38*back+0.22*delivery*delivery+1.36*through)
 	var shift:=Vector3(turn*(0.062*back-0.106*opening-0.065*through),turn*(-0.034*back-0.047*sin(PI*delivery)+0.105*through),0)
 	var pelvis: Node3D=golfer.get_node("Pelvis")
-	pelvis.position=Vector3(0,1.08,0.035)+shift
+	pelvis.position=Vector3(0,1.08+golfer.rise*0.48,0.035)+shift
 	pelvis.rotation.y=hip_turn
 	var torso: Node3D=golfer.get_node("SwingTorso")
-	torso.position=Vector3(0,1.12,0)+shift
+	torso.position=Vector3(0,1.12+golfer.rise,0)+shift
 	var rock:=(0.14*back-0.18*through)*strength
 	var side_bend:=rock if putting else turn*(0.17*back-0.13*delivery*(1.0-through)-0.065*through)
 	var hinge: float=-0.41+0.34*turn*through
@@ -577,7 +577,7 @@ func _pose_swing(angle: float, downswing: bool=false, strength: float=1.0) -> vo
 		torso.basis=Basis(Vector3.BACK,rock)*Basis(Vector3.RIGHT,hinge)
 		torso.position+=Basis(Vector3.RIGHT,hinge)*midpoint-torso.basis*midpoint
 	var head: Node3D=torso.get_node("HeadPivot")
-	var address_head:=Vector3(0,1.12,0)+Basis(Vector3.RIGHT,-0.41)*Vector3(0,0.92,-0.16)
+	var address_head:=Vector3(0,1.12+golfer.rise,0)+Basis(Vector3.RIGHT,-0.41)*Vector3(0,0.92,-0.16)
 	var finish_head:=torso.transform*Vector3(0,0.92,-0.16)
 	var track:=smoothstep(0.12,0.92,through)*turn
 	var eyes:=address_head+Vector3(shift.x*0.27,shift.y*0.68,0)
@@ -608,8 +608,16 @@ func _pose_swing(angle: float, downswing: bool=false, strength: float=1.0) -> vo
 			set_wrist=1.0-pow(1.0-back,2.4)
 		var release:=1.0-pow(1.0-through,1.55)
 		var shaft_angle:=asin(club_dir.x)+hand_angle+pow(amplitude,1.65)*(2.12*set_wrist-1.62*release)
+		# Unwind in the swing plane before tilting towards the finish.
+		# A partial shot can be directly opposite the full finish vector,
+		# where a shortest-path slerp flips the shaft from one side to the other.
+		var finish := Vector3(0.96,-0.22,0.17).normalized()
+		var plane_normal := Vector3.RIGHT.cross(plane_up)
+		var finish_angle := atan2(finish.x, -finish.dot(plane_up)) - TAU
+		shaft_angle = lerpf(shaft_angle, finish_angle * amplitude, wrap)
+		var tilt := asin(finish.dot(plane_normal)) * wrap
 		club_dir=Vector3.RIGHT*sin(shaft_angle)-plane_up*cos(shaft_angle)
-		club_dir=club_dir.slerp(Vector3(0.96,-0.22,0.17).normalized(),wrap)
+		club_dir = club_dir*cos(tilt) + plane_normal*sin(tilt)
 	_pose_grip(torso,grip,club_dir,back*turn,through*turn)
 
 func _pose_stance(pelvis: Node3D,shift: Vector3,back: float,through: float,opening: float,turn: float,putting: bool) -> void:
@@ -629,7 +637,7 @@ func _pose_stance(pelvis: Node3D,shift: Vector3,back: float,through: float,openi
 		support.y=golfer.to_local(course.ground_point(world_support.x,world_support.z)).y
 		shoe.position=support-shoe.basis*sole_point
 		var ankle:=shoe.transform*Vector3(0,0.04,0.10)
-		var knee:=Vector3(side*lerpf(0.18,0.23,setup_width),0.64+shift.y*0.58,-0.105)
+		var knee:=Vector3(side*lerpf(0.18,0.23,setup_width),0.64+golfer.rise*0.25+shift.y*0.58,-0.105)
 		if trail:
 			knee+=Vector3(-0.07*opening-0.22*through,0.02*back,-0.105*through)*turn
 		else:
@@ -645,14 +653,14 @@ func _pose_grip(torso: Node3D,grip: Vector3,club_dir: Vector3,back: float,throug
 		for iteration in range(3):
 			for side in [-1,1]:
 				var shoulder: Vector3=torso.transform*Vector3(side*0.28*golfer.build,0.60,-0.06)
-				var offset: Vector3=club_dir*side*0.027
+				var offset: Vector3=club_dir*side*HAND_SPACING
 				var reach:=grip+offset-shoulder
 				if reach.length()>0.815:
 					grip=shoulder+reach.normalized()*0.815-offset
 	for i in range(2):
 		var side:=float(i*2-1)
 		var shoulder:=Vector3(side*0.28*golfer.build,0.60,-0.06)
-		var hand: Vector3=inv*(grip+club_dir*side*0.027)
+		var hand: Vector3=inv*(grip+club_dir*side*HAND_SPACING)
 		var delta:=hand-shoulder
 		var distance:=maxf(0.001,delta.length())
 		var axis:=delta/distance
@@ -661,8 +669,9 @@ func _pose_grip(torso: Node3D,grip: Vector3,club_dir: Vector3,back: float,throug
 		var pole:=Vector3(side*0.55,-0.51,0.61)
 		pole.x+=side*0.24*(back if i==1 else through)
 		var bend_dir: Vector3=(pole-axis*pole.dot(axis)).normalized()
-		var upper:=0.43
-		var forearm:=0.40
+		var extension := smoothstep(0.0, 0.42, back + through)
+		var upper := lerpf(0.410, 0.43, extension)
+		var forearm := lerpf(0.383, 0.40, extension)
 		var along: float=(upper*upper-forearm*forearm+distance*distance)/(2.0*distance)
 		# In the finish the trail forearm comes around the head. Resolve the elbow
 		# on the outward side of its IK circle, leaving the face and cap clear.
@@ -675,12 +684,10 @@ func _pose_grip(torso: Node3D,grip: Vector3,club_dir: Vector3,back: float,throug
 		swing_parts[i*3+1].pose(elbow,hand)
 		var palm: Node3D=swing_parts[i*3+2]
 		palm.position=hand
-		palm.quaternion=Quaternion(Vector3.DOWN,(inv.basis*club_dir).normalized())
 	var tip:=grip+club_dir*Character.SHAFT_LENGTH
 	var shaft: MeshInstance3D=swing_parts[6]
 	shaft.position=inv*((grip+tip)*0.5)
-	shaft.quaternion=Quaternion(Vector3.UP,(inv.basis*club_dir).normalized())
-	var offset: float=golfer.strike_offset(club,ball.mesh.radius/golfer.scale.x)
+	var offset: Vector3=golfer.strike_offset(club,ball.mesh.radius/Character.PLAYER_SCALE)
 	# Rotate the head with the swing plane, avoiding a half-turn quaternion flip
 	# when the shaft crosses the direction opposite its address orientation.
 	var plane_normal:=Vector3.RIGHT.cross(Vector3(0,0.90,0.66).normalized())
@@ -688,8 +695,21 @@ func _pose_grip(torso: Node3D,grip: Vector3,club_dir: Vector3,back: float,throug
 	var rotation_axis:=Vector3.BACK if club==13 else plane_normal
 	var club_rotation:=Basis(rotation_axis,base_direction.slide(rotation_axis).signed_angle_to(club_dir.slide(rotation_axis),rotation_axis))
 	club_rotation=Basis(Quaternion((club_rotation*base_direction).normalized(),club_dir))*club_rotation
+	# Keep the clubhead, winding and both palms in a single rotating frame.
+	# Computing three shortest-arc quaternions can twist the grip at the top.
+	var palm_basis := inv.basis * club_rotation * Basis(Quaternion(Vector3.DOWN,base_direction))
+	shaft.basis = palm_basis * Basis(Vector3.RIGHT, PI)
+	# The elbow line can point along the shaft. As its projection shrinks,
+	# use the shoulder turn to guide the grip smoothly through the crossing.
+	var across: Vector3 = swing_parts[4].position - swing_parts[1].position
+	var wrist_axis := (palm_basis.inverse() * across).slide(Vector3.UP)
+	var guide := Vector3.RIGHT.rotated(Vector3.UP, 2.3*(through-back))
+	wrist_axis += guide * .25 * (1.0 - smoothstep(.0,.43,wrist_axis.length()))
+	var roll := Vector3.RIGHT.signed_angle_to(wrist_axis, Vector3.UP)
+	swing_parts[2].basis = palm_basis * Basis(Vector3.UP, roll - 0.43)
+	swing_parts[5].basis = palm_basis * Basis(Vector3.UP, roll + 0.40)
 	swing_parts[7].basis=inv.basis*club_rotation
-	swing_parts[7].position=inv*tip+swing_parts[7].basis*Vector3.LEFT*offset
+	swing_parts[7].position=inv*tip+swing_parts[7].basis*offset
 	golfer.update_skin(club,offset)
 
 func _animate_stroke(elapsed: float) -> void:
@@ -730,10 +750,10 @@ func _sync_ball_visual(simulation_step:=false) -> void:
 
 func _align_golfer() -> void:
 	# Feet run along the target line; the golfer faces across it toward the ball.
-	golfer.rotation.y=-aim-PI/2
-	var offset: float=golfer.strike_offset(club,ball.mesh.radius/golfer.scale.x)
-	var contact_local: Vector3=(ADDRESS_GRIP+ADDRESS_SHAFT.normalized()*Character.SHAFT_LENGTH+Vector3.LEFT*offset)*golfer.scale.x
-	golfer.position=ball.position-Basis(Vector3.UP,-aim-PI/2)*contact_local
+	golfer.align(aim)
+	var offset: Vector3=golfer.strike_offset(club,ball.mesh.radius/Character.PLAYER_SCALE)
+	var contact_local := ADDRESS_GRIP + ADDRESS_SHAFT.normalized() * Character.SHAFT_LENGTH + offset
+	golfer.position = ball.position - golfer.basis * contact_local
 	_pose_swing(0)
 
 func start_round() -> void:

@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from install_cloud_godot import VERSION
 
-SUITES = ("golf_tests.gd", "web_compat_tests.gd", "online_game_tests.gd", "export_asset_tests.gd")
+SUITES = ("golf_tests.gd", "web_compat_tests.gd", "online_game_tests.gd", "export_asset_tests.gd",
+          "golfer_asset_tests.gd")
 BAD_DIAGNOSTICS = ("SCRIPT ERROR:", "Parse Error:", "Failed to load script", "ERROR:")
 
 
@@ -27,7 +28,10 @@ def run(command, label, godot=False, timeout=600):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-web", action="store_true")
+    parser.add_argument("--web-output", help="Dedicated output directory for --build-web")
     args = parser.parse_args()
+    if args.web_output and not args.build_web:
+        parser.error("--web-output requires --build-web")
     candidates = [os.environ.get("GODOT"), str(Path.home() / ".local/bin/godot"),
                   shutil.which("godot"), "/Applications/Godot.app/Contents/MacOS/Godot",
                   str(Path.home() / "Downloads/Godot.app/Contents/MacOS/Godot")]
@@ -52,7 +56,10 @@ def main():
         raise SystemExit("No Node server tests found.")
     run(["node", "--test", *node_tests], "Node server tests")
     if args.build_web:
-        run([sys.executable, "tools/build_web.py", "--godot", binary], "Web export", timeout=1200)
+        export = [sys.executable, "tools/build_web.py", "--godot", binary]
+        if args.web_output:
+            export.extend(["--output", args.web_output])
+        run(export, "Web export", timeout=1200)
     print("\nCloud checks passed. Browser journeys and human playtesting are separate checks.")
 
 

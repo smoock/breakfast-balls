@@ -94,6 +94,17 @@ try {
   page.setDefaultTimeout(30000);
   await expectField('mobile_layout', true);
   await screenshot('clubhouse');
+  await tap('setup');
+  await tap('golfers');
+  for (const golfer of [1, 2, 3, 4, 5, 6, 7, 0]) {
+    await tap(`golfer:${golfer}`);
+    await expectField('golfer', golfer);
+    if (golfer === 7) await screenshot('golfer');
+  }
+  await tap('setup');
+  await tap('home');
+  await target('play');
+  console.log('PASS select all eight golfers from the phone clubhouse');
   await rotate(667, 375);
   const menuBox = await canvas.boundingBox();
   const menuPoint = fraction => ({ x: menuBox.x + menuBox.width * 0.25, y: menuBox.y + menuBox.height * fraction });

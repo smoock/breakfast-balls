@@ -39,6 +39,22 @@ const GOLFERS = [
 	["Bubba Waffles", "Extra syrup. Extra draw.", "#e1a376"]
 ]
 # One shared source for native gameplay, the clubhouse and the online selector.
+# The same eight cells drive the menu, mobile portrait, HUD and 3D skin.
+const ROSTER_ART := preload("res://game/assets/portraits/tour-roster.png")
+static var _portraits := {}
+
+static func portrait(identity: int) -> AtlasTexture:
+	if _portraits.has(identity):
+		return _portraits[identity]
+	var tile := AtlasTexture.new()
+	tile.atlas = ROSTER_ART
+	var size := ROSTER_ART.get_size() / Vector2(4, 2)
+	var cell := Vector2(identity % 4, identity >> 2)
+	tile.region = Rect2(cell * size, size).grow(-3)
+	tile.filter_clip = true
+	_portraits[identity] = tile
+	return tile
+
 # Ratings are 1–10, higher is better; every golfer spends the same 30 points.
 static var GOLFER_PROFILES: Array = JSON.parse_string(FileAccess.get_file_as_string("res://game/golfer_profiles.json"))
 const STAT_NAMES = ["Power", "Accuracy", "Touch", "Putting", "Composure"]

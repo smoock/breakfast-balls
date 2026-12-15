@@ -1,6 +1,7 @@
 extends Control
 
 const Data=preload("res://game/data.gd")
+const GolferPortrait = preload("res://game/golfer_portrait.gd")
 const Donations=preload("res://game/donations.gd")
 const INK=Color("173d33")
 const CREAM=Color("f5efd9")
@@ -267,7 +268,7 @@ func _menu() -> void:
 		var r:=Rect2(x,y,162,120)
 		var selected: bool=game.roster[game.active_slot]==i
 		panel(r,Color("37624f") if selected else Color("21473b"),10,GOLD if selected else Color("436350"))
-		_avatar(Vector2(x+81,y+40),Color(Data.GOLFERS[i][2]),1.1,i)
+		GolferPortrait.draw_on(self, Vector2(x+81,y+40), 35, i, selected)
 		if selected: text(Vector2(x+120,y+25),"P%d"%(game.active_slot+1),13,GOLD,bold)
 		var name: Array=Data.GOLFERS[i][0].split(" ")
 		text(Vector2(x+12,y+92),name[0],15,CREAM,bold)
@@ -436,46 +437,6 @@ func _replay_overlay() -> void:
 				draw_circle(screen,7.0-n*0.65,Color(0.94,0.74,0.25,0.38-float(n)*0.045))
 	text(Vector2(44,780),"SLOW MOTION · ENTER TO SKIP",12,CREAM,bold)
 
-var portraits: Dictionary={}
-
-func _avatar(at: Vector2,c: Color,scale_value: float=1.0,identity: int=0) -> void:
-	if not portraits.has(identity): portraits[identity]=load("res://game/assets/portraits/golfer-%d.png"%identity)
-	if portraits[identity]!=null:
-		draw_texture_rect(portraits[identity],Rect2(at-Vector2.ONE*32*scale_value,Vector2.ONE*64*scale_value),false)
-		return
-	draw_set_transform(at,0,Vector2.ONE*scale_value)
-	draw_circle(Vector2.ZERO,29,c.darkened(0.64))
-	draw_arc(Vector2.ZERO,29,0,TAU,48,c.lightened(0.3),1.5,true)
-	draw_colored_polygon(PackedVector2Array([Vector2(-23,21),Vector2(-16,11),Vector2(16,11),Vector2(23,21),Vector2(17,26),Vector2(-17,26)]),c)
-	var skin: Color=[Color("d5a17a"),Color("e5b78e"),Color("bd855f"),Color("cfa77f"),Color("b88160"),Color("e3bd98"),Color("ba8e6e"),Color("d0a380")][identity%8]
-	draw_style_box(_portrait_head(skin),Rect2(-12,-17,24,34))
-	draw_circle(Vector2(-12,-1),3,skin); draw_circle(Vector2(12,-1),3,skin)
-	var hair: Color=Color("4e362b") if identity%3 else Color("a17b49")
-	if identity in [0,4,5]:
-		draw_arc(Vector2(0,5),10,0,PI,20,hair,6,true)
-	if identity in [2,6]:
-		draw_arc(Vector2(0,-11),12,PI,TAU,24,hair,8,true)
-	else:
-		draw_arc(Vector2(0,-11),13,PI,TAU,24,CREAM if identity%2 else c,9,true)
-		draw_line(Vector2(-14,-12),Vector2(19 if identity%2 else -20,-12),CREAM if identity%2 else c,4,true)
-	if identity in [0,3,7]:
-		for x in [-6,6]: draw_style_box(_portrait_head(INK),Rect2(x-5,-4,10,6))
-		draw_line(Vector2(-2,-2),Vector2(2,-2),INK,2,true)
-	else:
-		for x in [-5,5]:
-			draw_line(Vector2(x-3,-6),Vector2(x+2,-5),hair,2,true)
-			draw_circle(Vector2(x,-2),1.5,INK)
-	draw_line(Vector2(0,0),Vector2(2,4),skin.darkened(0.24),1.5,true)
-	draw_arc(Vector2(0,5),5,0.2,2.7,12,CREAM,1.5,true)
-	draw_colored_polygon(PackedVector2Array([Vector2(-9,13),Vector2(0,19),Vector2(-4,23)]),CREAM)
-	draw_colored_polygon(PackedVector2Array([Vector2(9,13),Vector2(0,19),Vector2(4,23)]),CREAM)
-	draw_set_transform(Vector2.ZERO)
-
-func _portrait_head(color: Color) -> StyleBoxFlat:
-	var box:=StyleBoxFlat.new(); box.bg_color=color
-	box.set_corner_radius_all(7)
-	return box
-
 func _game_hud() -> void:
 	var h: Array=Data.HOLES[game.hole_index]
 	panel(Rect2(24,22,1232,77),Color(0.06,0.18,0.14,0.94),14)
@@ -498,7 +459,7 @@ func _game_hud() -> void:
 	if game.players.is_empty(): return
 	var p: Dictionary=game.players[game.player_index]
 	panel(Rect2(24,117,308,91),Color(0.07,0.20,0.15,0.90),12)
-	_avatar(Vector2(60,160),Color(Data.GOLFERS[p.golfer][2]),0.78,p.golfer)
+	GolferPortrait.draw_on(self, Vector2(60,160), 25, p.golfer, true)
 	text(Vector2(91,146),"P%d · %s · %s"%[game.player_index+1,p.tag,game.relative_score(game.player_index)],12,GOLD,bold)
 	text(Vector2(91,171),Data.GOLFERS[p.golfer][0],19,CREAM,bold)
 	text(Vector2(91,192),"SHOT %d  /  %s"%[p.strokes+1 if game.state=="aim" else p.strokes,game.course.lie_at(game.ball_pos)],12,MUTED)

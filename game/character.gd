@@ -1,11 +1,12 @@
 extends Node3D
 ## The Blender skin and rigid kit share the same address, swing and foot controls.
 const SHAFT_LENGTH:=1.16
+const PLAYER_SCALE := 1.3
 const MODEL=preload("res://game/assets/models/tour_golfer.glb")
-const SKIN=["d2a079","d9a17f","cf9b79","d5a075","c99674","d5ae8f","ddb092","cda078"]
-const HAIR=["62412b","392c24","483225","211c18","2a211c","b8b8ad","795239","403027"]
-const BUILD=[0.94,1.06,0.98,0.96,1.18,1.04,0.90,0.94]
-const FACE_WIDTH=[0.94,1.08,1.0,0.97,1.10,1.02,0.92,0.93]
+const Data = preload("res://game/data.gd")
+const CLUB_SHADER = preload("res://game/club_finish.gdshader")
+const FABRIC_SHADER = preload("res://game/golfer_fabric.gdshader")
+const SKIN_SHADER = preload("res://game/golfer_skin.gdshader")
 
 class Segment extends Node3D:
 	var length: float
@@ -20,15 +21,27 @@ class Segment extends Node3D:
 var skeleton: Skeleton3D
 var controls: Array[Node3D]=[]
 var torso: Node3D
-var clubheads: Array[Node3D]=[]
+var clubheads: Array[MeshInstance3D] = []
+var heel_offsets := PackedFloat32Array()
 var build: float
+var rise: float
+var depth: float
+var limbs: float
+var left_handed: bool
+var active_head := -1
 
-func club_family(club: int) -> int:
-	return 2 if club==13 else 0 if club<3 else 1
+func align(aim: float) -> void:
+	# Mirror across the target line for a left-handed address. Apply the
+	# same basis to the foot samples, grip, equipment and contact offset.
+	var stance := Vector3(1, 1, -1 if left_handed else 1)
+	basis = Basis(Vector3.UP, -aim - PI/2).scaled_local(stance * PLAYER_SCALE)
 
-func strike_offset(club: int,ball_radius: float) -> float:
-	var mesh:=clubheads[club_family(club)] as MeshInstance3D
-	return ball_radius-mesh.get_aabb().position.x
+func strike_offset(club: int,ball_radius: float) -> Vector3:
+	var mesh := clubheads[club]
+	# X in the authored frame is normal to the actual milled face. Only its
+	# horizontal projection separates the grip-to-tip line from the ball.
+	var setback := (ball_radius - mesh.get_aabb().position.x) * mesh.basis.x.x
+	return Vector3(-setback, 0, -heel_offsets[club])
 
 func _control(label: String,parent: Node3D,rest_length:=0.0) -> Node3D:
 	var bone:=skeleton.find_bone(label)
@@ -47,44 +60,80 @@ func _control(label: String,parent: Node3D,rest_length:=0.0) -> Node3D:
 	controls[bone]=node
 	return node
 
+func _finish(original: StandardMaterial3D, palette: Dictionary) -> ShaderMaterial:
+	var slot := original.resource_name
+	var material := ShaderMaterial.new()
+	material.resource_name = slot
+	match slot:
+		"Complexion", "Skin":
+			material.shader = SKIN_SHADER
+			material.set_shader_parameter("roster_art", Data.ROSTER_ART)
+			material.set_shader_parameter("portrait", slot == "Complexion")
+			material.set_shader_parameter("complexion", palette.get(slot, Color.WHITE))
+			if original.albedo_texture:
+				material.set_shader_parameter("grain", original.albedo_texture)
+		"Enamel", "Hardware":
+			material.shader = CLUB_SHADER
+			material.set_shader_parameter("polish", original.roughness)
+			material.set_shader_parameter("metal", original.metallic)
+			if original.albedo_texture:
+				material.set_shader_parameter("marks", original.albedo_texture)
+				material.set_shader_parameter("left_handed", left_handed)
+		_:
+			material.shader = FABRIC_SHADER
+			material.set_shader_parameter("dye", palette.get(slot, Color.WHITE))
+			material.set_shader_parameter("strands", slot == "Hair")
+			if original.albedo_texture:
+				material.set_shader_parameter("knit", true)
+				material.set_shader_parameter("weave", original.albedo_texture)
+	return material
+
 func configure(identity: int, shirt_color: Color, parts: Array) -> void:
-	var model: Node3D=MODEL.instantiate()
+	var model: Node3D = MODEL.instantiate()
 	add_child(model)
-	skeleton=model.get_node("GolferRig/Skeleton3D")
+	skeleton = model.get_node("GolferRig/Skeleton3D")
 	controls.resize(skeleton.get_bone_count())
-	build=BUILD[identity]
 	_control("Pelvis",self)
-	torso=_control("SwingTorso",self)
-	var head:=_control("Head",torso)
-	head.name="HeadPivot"
-	var palette: Dictionary={"Polo":shirt_color,"Skin":Color(SKIN[identity]),"Hair":Color(HAIR[identity])}
-	var dyed: Dictionary={}
-	var features: Array[String]=["Face","TourCap","ShoulderHair" if identity==0 else "WavyHair" if identity==7 else "CroppedHair"]
+	torso = _control("SwingTorso",self)
+	var head := _control("Head",torso)
+	head.name = "HeadPivot"
+	# The fit and contact geometry are exported from Blender on their
+	# respective nodes. No second palette or club ordering to keep in sync.
+	var face: MeshInstance3D = model.get_node("Face%d" % identity)
+	var fit: Dictionary = face.get_meta("extras")
+	build = fit.shoulders
+	rise = fit.rise
+	depth = fit.depth
+	limbs = fit.limbs
+	left_handed = fit.left_handed
+	align(0)
+	var palette := {"Polo": shirt_color, "Skin": Color(fit.skin), "Tailoring": Color(fit.chinos)}
+	var finishes := {}
+	clubheads.resize(Data.CLUBS.size())
+	heel_offsets.resize(Data.CLUBS.size())
 	for item: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
-		if item.name in [&"Driver",&"Iron",&"Putter"]:
+		var extras: Dictionary = item.get_meta("extras", {})
+		if extras.has("slot"):
+			var slot := int(extras.slot)
+			clubheads[slot] = item
+			heel_offsets[slot] = extras.heel
+			item.hide()
+		elif item == face or item.name == &"TourCap":
+			if item == face:
+				item.name = "Face"
+				item.lod_bias = 2.0
+			else:
+				item.scale.x = fit.cap
+			item.reparent(head, false)
+			item.position.y = -0.041
+		elif extras.has("player"):
+			item.free()
 			continue
-		if item.get_parent()==model:
-			if not String(item.name) in features:
-				item.free()
-				continue
-			item.reparent(head,false)
-			item.scale=Vector3(FACE_WIDTH[identity],1.035 if identity in [0,7] else 1.0,1.0)
 		for surface in item.mesh.get_surface_count():
-			var original: StandardMaterial3D=item.mesh.surface_get_material(surface)
-			var slot:=original.resource_name
-			if slot=="Complexion":
-				var complexion: StandardMaterial3D=original.duplicate()
-				complexion.uv1_offset=Vector3(float(identity%4)*0.25,-0.5 if identity>=4 else 0.0,0)
-				item.set_surface_override_material(surface,complexion)
-				continue
-			if not palette.has(slot):
-				continue
-			if not dyed.has(slot):
-				var material: StandardMaterial3D=original.duplicate()
-				material.vertex_color_use_as_albedo=true
-				material.albedo_color=palette[slot]
-				dyed[slot]=material
-			item.set_surface_override_material(surface,dyed[slot])
+			var original: StandardMaterial3D = item.mesh.surface_get_material(surface)
+			if not finishes.has(original):
+				finishes[original] = _finish(original, palette)
+			item.set_surface_override_material(surface, finishes[original])
 	for side in [-1,1]:
 		_control("Thigh%d"%side,self,0.51)
 		_control("Shin%d"%side,self,0.525)
@@ -95,41 +144,26 @@ func configure(identity: int, shirt_color: Color, parts: Array) -> void:
 	var shaft:=MeshInstance3D.new()
 	var tube:=CylinderMesh.new()
 	tube.height=SHAFT_LENGTH
-	tube.bottom_radius=0.011
+	tube.bottom_radius=0.0105
 	tube.top_radius=0.006
 	tube.radial_segments=12
 	tube.rings=0
 	var metal:=StandardMaterial3D.new()
-	metal.albedo_color=Color("a5b5b3")
+	metal.albedo_color = Color("df7292") if left_handed else Color("a5b5b3")
 	metal.roughness=0.34
 	metal.metallic=0.44
 	shaft.mesh=tube
 	shaft.material_override=metal
 	torso.add_child(shaft)
 	parts.append(shaft)
-	var grip:=MeshInstance3D.new()
-	var rubber:=CylinderMesh.new()
-	rubber.height=0.24
-	rubber.bottom_radius=0.017
-	rubber.top_radius=0.014
-	rubber.radial_segments=12
-	rubber.rings=0
-	var dark:=StandardMaterial3D.new()
-	dark.albedo_color=Color("383d36")
-	dark.roughness=0.95
-	grip.mesh=rubber
-	grip.material_override=dark
-	grip.position.y=-0.53
-	shaft.add_child(grip)
+	model.get_node("Handle").reparent(shaft, false)
 	var contact:=Node3D.new()
 	torso.add_child(contact)
 	parts.append(contact)
-	for label in ["Driver","Iron","Putter"]:
-		var mesh: Node3D=model.get_node(label)
-		mesh.reparent(contact,false)
-		clubheads.append(mesh)
+	for mesh in clubheads:
+		mesh.reparent(contact, false)
 
-func update_skin(club: int,offset: float) -> void:
+func update_skin(club: int,offset: Vector3) -> void:
 	# Bones in the master are independent and upright. The two-link IK controls give
 	# them their final local frame; vertex weights preserve the continuous elbows and knees.
 	for bone in controls.size():
@@ -138,11 +172,14 @@ func update_skin(club: int,offset: float) -> void:
 		if control.get_parent()==torso:
 			frame=torso.transform*frame
 		if control is Segment:
-			frame.basis=frame.basis.scaled_local(Vector3(1,control.length/control.rest_length,1))
+			frame.basis=frame.basis.scaled_local(Vector3(limbs, control.length/control.rest_length, limbs))
 		elif control==torso or control.name==&"Pelvis":
-			frame.basis=frame.basis.scaled_local(Vector3(build,1,1))
+			frame.basis=frame.basis.scaled_local(Vector3(build,1,depth))
 		skeleton.set_bone_pose(bone,frame)
-	var selected:=club_family(club)
-	for i in clubheads.size():
-		clubheads[i].visible=(i==selected)
-		clubheads[i].position.x=offset
+	if active_head != club:
+		if active_head >= 0:
+			clubheads[active_head].hide()
+		active_head = club
+		clubheads[club].show()
+	var head := clubheads[club]
+	head.position = head.basis.x * (-offset.x / head.basis.x.x)
