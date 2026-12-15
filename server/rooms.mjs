@@ -3,9 +3,14 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const ROOM_TTL_SECONDS = 24 * 60 * 60;
 export const RECOVER_AFTER_MS = 60_000;
+export const PRESENCE_MS = 45_000;
+export const REACTION_COOLDOWN_MS = 1000;
+const REACTION_MS = 5000;
+const PREP_MS = 6000;
 export const MAX_BODY_BYTES = 96 * 1024;
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const GAME_OPS = new Set(['start', 'shot', 'settle', 'advance', 'breakfast', 'next', 'recover']);
+const GAME_OPS = new Set(['start', 'shot', 'settle', 'advance', 'breakfast', 'next', 'recover',
+  'remove', 'leave', 'cover', 'reclaim', 'rematch']);
 const STATES = new Set(['aim', 'flight', 'result', 'scorecard', 'finished']);
 
 export class RoomError extends Error {
@@ -43,19 +48,59 @@ function same(a, b) {
   return false;
 }
 
-export function publicRoom(room) {
+const controller = room => room.coverSeat ?? room.snapshot?.player_index;
+
+// Presence and short-lived spectator cues never change a saved game or its
+// revision. Using seat identities instead of indices survives lobby departures.
+function activityUpdate(room, seat, request, now) {
+  const update = { at: now, away: request.op === 'leave' };
+  if (room.status !== 'playing' || request.op !== 'poll') return update;
+  if (integer(request.reaction, 0, 3)) {
+    update.reaction = { at: now, round: room.round ?? 0, reaction: request.reaction,
+      id: randomBytes(9).toString('base64url') };
+  }
+  // A turn can change while a poll is in flight. Ignore stale or invalid cues
+  // and still return the latest checkpoint without interrupting the round.
+  const prep = request.prep;
+  if (seat === controller(room) && room.snapshot.state === 'aim' && request.revision === room.revision
+      && object(prep) && integer(prep.club, 0, 13) && integer(prep.spin, -1, 1)
+      && integer(prep.shot_style, 0, 2) && Number.isFinite(prep.aim) && Math.abs(prep.aim) <= 1e7) {
+    const { club, spin, shot_style, aim } = prep;
+    update.prep = { at: now, revision: room.revision, value: { club, spin, shot_style, aim } };
+  }
+  return update;
+}
+
+function isAway(room, seat, live, now) {
+  const player = room.seats[seat];
+  const update = live.get(player.tokenHash);
+  return update?.away || now - (update?.at ?? player.joinedAt ?? room.updatedAt) >= PRESENCE_MS;
+}
+
+export function publicRoom(room, live = new Map(), now = Date.now()) {
   const result = {
     code: room.code, revision: room.revision, status: room.status,
-    seats: room.seats.map(({ name, golfer }) => ({ name, golfer })),
-    config: clone(room.config), snapshot: clone(room.snapshot), updatedAt: room.updatedAt,
+    seats: room.seats.map(({ name, golfer }, i) => ({ name, golfer, presence: isAway(room, i, live, now) ? 'away' : 'ready' })),
+    config: clone(room.config), snapshot: clone(room.snapshot), updatedAt: room.updatedAt, reactions: [],
   };
+  if (room.coverSeat !== undefined) result.coverSeat = room.coverSeat;
+  if (room.status === 'playing') {
+    for (const [seat, player] of room.seats.entries()) {
+      const { prep, reaction } = live.get(player.tokenHash) ?? {};
+      if (reaction && reaction.round === (room.round ?? 0) && now - reaction.at < REACTION_MS) {
+        result.reactions.push({ seat, id: reaction.id, reaction: reaction.reaction });
+      }
+      if (seat === controller(room) && room.snapshot.state === 'aim' && prep?.revision === room.revision
+          && now - prep.at < PREP_MS && result.seats[seat].presence === 'ready') result.prep = clone(prep.value);
+    }
+  }
   if (room.shotStartedAt !== null) result.shotStartedAt = room.shotStartedAt;
   if (room.notice) result.notice = room.notice;
   return result;
 }
 
 export function normalizeIdentity(name, golfer) {
-  if (typeof name !== 'string' || name.length > 100 || !integer(golfer, 0, 7)) {
+  if (typeof name !== 'string' || name.length > 100 || !integer(golfer, 0, 8)) {
     fail(400, 'invalid_player', 'Choose a name and a golfer.');
   }
   name = name.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
@@ -172,44 +217,90 @@ function authenticate(room, token) {
   return seat;
 }
 
-function mutation(room, request, seat, now) {
+function mutation(room, request, seat, now, live) {
+  const currentRoom = () => publicRoom(room, live, now);
   if (!Number.isSafeInteger(request.revision) || request.revision < 0
       || typeof request.actionId !== 'string' || !/^[A-Za-z0-9_-]{8,96}$/.test(request.actionId)) {
     fail(400, 'invalid_action', 'A revision and unique action ID are required.');
   }
-  const fingerprint = hash(JSON.stringify({ op: request.op, snapshot: request.snapshot ?? null }));
+  const fingerprint = hash(JSON.stringify({ op: request.op, snapshot: request.snapshot ?? null, target: request.target }));
   const prior = room.actions.find(a => a.seat === seat && a.id === request.actionId);
   if (prior) {
-    if (prior.fingerprint !== fingerprint) fail(409, 'action_reused', 'Use a new action ID for a different action.', publicRoom(room));
+    if (prior.fingerprint !== fingerprint) fail(409, 'action_reused', 'Use a new action ID for a different action.', currentRoom());
     return null;
   }
-  if (request.revision !== room.revision) fail(409, 'stale_revision', 'The round changed. The latest state has been loaded.', publicRoom(room));
+  if (request.revision !== room.revision) fail(409, 'stale_revision', 'The round changed. The latest state has been loaded.', currentRoom());
   const next = clone(room);
   const current = room.snapshot;
-  if (request.op === 'start') {
+  // Recheck absence atomically when committing. A returning player's heartbeat
+  // can invalidate a takeover without changing the game's revision.
+  const absent = [];
+  function requireAway(index) {
+    if (!isAway(room, index, live, now)) fail(409, 'still_present', 'That golfer is still connected.', currentRoom());
+    absent.push(room.seats[index].tokenHash);
+  }
+  if (request.op === 'remove') {
+    if (room.status !== 'lobby') fail(409, 'not_lobby', 'Only lobby seats can be removed.', currentRoom());
+    if (!integer(request.target, 0, room.seats.length - 1) || request.target === seat) {
+      fail(400, 'invalid_target', 'Choose another golfer.');
+    }
+    if (seat !== 0 && request.target !== 0) fail(403, 'host_only', 'Only the host can remove another guest.');
+    requireAway(request.target);
+    next.seats.splice(request.target, 1);
+    next.actions = [];
+  } else if (request.op === 'start' || request.op === 'rematch') {
     if (seat !== 0) fail(403, 'host_only', 'Only the room host can start the round.');
-    if (room.status !== 'lobby' || room.seats.length < 2) fail(409, 'not_ready', 'Wait for at least two players before starting.', publicRoom(room));
+    const rematch = request.op === 'rematch';
+    if (room.status !== (rematch ? 'finished' : 'lobby') || room.seats.length < 2) {
+      fail(409, 'not_ready', rematch ? 'Finish this round before starting a rematch.' : 'Wait for at least two players before starting.', currentRoom());
+    }
+    if (!rematch && room.seats.some((_, index) => isAway(room, index, live, now))) {
+      fail(409, 'not_ready', 'Wait for the away golfer to return or free their seat.', currentRoom());
+    }
     next.snapshot = validateSnapshot(request.snapshot, room);
     if (next.snapshot.state !== 'aim' || next.snapshot.player_index !== 0 || next.snapshot.round_position !== 0
-        || next.snapshot.players.some(p => p.strokes !== 0 || p.done || p.scores.length !== 0 || p.breakfast_used)) {
+        || next.snapshot.hole_done || next.snapshot.breakfast_offer || next.snapshot.skin_pot !== 1
+        || next.snapshot.players.some(p => p.strokes !== 0 || p.done || p.scores.length !== 0 || p.breakfast_used
+          || p.skins !== 0 || p.challenge_results.length || (rematch && Object.keys(p.challenge_shot).length))) {
       fail(400, 'invalid_transition', 'A round must start at the first tee.');
     }
+    next.round = rematch ? (room.round ?? 1) + 1 : 1;
     next.status = 'playing';
+    next.notice = '';
+    next.beforeShot = null;
+    next.shotStartedAt = null;
+    delete next.coverSeat;
+  } else if (request.op === 'cover' || request.op === 'reclaim') {
+    if (room.status !== 'playing' || !['aim', 'result', 'scorecard'].includes(current.state)) {
+      fail(409, 'invalid_phase', 'Wait for the shot to finish or recover it first.', currentRoom());
+    }
+    if (request.op === 'reclaim') {
+      if (seat !== current.player_index) fail(403, 'not_your_turn', 'Only the original golfer can reclaim this turn.');
+      if (room.coverSeat === undefined) fail(409, 'not_covered', 'This turn is already yours.', currentRoom());
+      delete next.coverSeat;
+    } else {
+      if (seat === current.player_index || seat === room.coverSeat) fail(409, 'already_owner', 'You already own this turn.', currentRoom());
+      requireAway(current.player_index);
+      if (room.coverSeat !== undefined) requireAway(room.coverSeat);
+      next.coverSeat = seat;
+    }
+    next.notice = '';
   } else if (request.op === 'recover') {
     if (room.status !== 'playing' || current?.state !== 'flight' || !room.beforeShot
         || now - room.shotStartedAt < RECOVER_AFTER_MS) {
-      fail(409, 'recovery_not_ready', 'An interrupted shot can be restored after 60 seconds.', publicRoom(room));
+      fail(409, 'recovery_not_ready', 'An interrupted shot can be restored after 60 seconds.', currentRoom());
     }
     next.snapshot = clone(room.beforeShot);
     next.beforeShot = null;
     next.shotStartedAt = null;
     next.notice = 'Interrupted shot restored. The same golfer can try again.';
   } else {
-    if (room.status !== 'playing') fail(409, 'not_playing', 'This room is not playing a round.', publicRoom(room));
-    if (seat !== current.player_index) fail(403, 'not_your_turn', 'It is another golfer’s turn.');
+    if (room.status !== 'playing') fail(409, 'not_playing', 'This room is not playing a round.', currentRoom());
+    if (seat !== controller(room)) fail(403, 'not_your_turn', 'It is another golfer’s turn.', currentRoom());
+    const golfer = current.player_index;
     const allowed = { shot: ['aim', ['flight']], settle: ['flight', ['result']],
       advance: ['result', ['aim', 'scorecard']], breakfast: ['result', ['aim']], next: ['scorecard', ['aim', 'finished']] }[request.op];
-    if (!allowed || current.state !== allowed[0]) fail(409, 'invalid_phase', 'That action is not available now.', publicRoom(room));
+    if (!allowed || current.state !== allowed[0]) fail(409, 'invalid_phase', 'That action is not available now.', currentRoom());
     const snapshot = validateSnapshot(request.snapshot, room);
     if (!allowed[1].includes(snapshot.state) || !same(snapshot.round_holes, current.round_holes)) {
       fail(400, 'invalid_transition', 'Invalid round transition.');
@@ -226,7 +317,7 @@ function mutation(room, request, seat, now) {
     }
     if (request.op === 'settle') next.shotStartedAt = null;
     if (request.op === 'breakfast' && (room.config.mode === 2 || !current.breakfast_offer
-        || current.players[seat].breakfast_used || !snapshot.players[seat].breakfast_used)) {
+        || current.players[golfer].breakfast_used || !snapshot.players[golfer].breakfast_used)) {
       fail(400, 'invalid_transition', 'No breakfast ball is available.');
     }
     if (request.op === 'advance' && snapshot.state === 'scorecard' && !current.players.every(p => p.done)) {
@@ -247,18 +338,20 @@ function mutation(room, request, seat, now) {
     // turn ownership and membership; they do not claim competitive anti-cheat.
     if (['shot', 'settle', 'breakfast'].includes(request.op)) {
       for (let i = 0; i < room.seats.length; i++) {
-        if (i !== seat && !same(snapshot.players[i], current.players[i])) fail(400, 'invalid_transition', 'A shot cannot change another golfer.');
+        if (i !== golfer && !same(snapshot.players[i], current.players[i])) fail(400, 'invalid_transition', 'A shot cannot change another golfer.');
       }
     }
     next.snapshot = snapshot;
+    if (request.op === 'advance' || request.op === 'next') delete next.coverSeat;
     if (['advance', 'breakfast', 'next'].includes(request.op)) next.beforeShot = null;
     next.notice = '';
   }
   next.revision++;
   next.updatedAt = now;
-  next.actions.push({ seat, id: request.actionId, fingerprint });
+  const newSeat = next.seats.findIndex(player => player.tokenHash === room.seats[seat].tokenHash);
+  next.actions.push({ seat: newSeat, id: request.actionId, fingerprint });
   next.actions = next.actions.slice(-128);
-  return next;
+  return { next, absent, seat: newSeat };
 }
 
 export class RoomService {
@@ -289,9 +382,9 @@ export class RoomService {
       const token = this.bytes(32).toString('base64url');
       for (let attempt = 0; attempt < 8; attempt++) {
         const code = [...this.bytes(6)].map(byte => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join('');
-        const room = { code, revision: 0, status: 'lobby', seats: [{ ...identity, tokenHash: hash(token) }],
+        const room = { code, revision: 0, status: 'lobby', seats: [{ ...identity, tokenHash: hash(token), joinedAt: now }],
           config, snapshot: null, updatedAt: now, shotStartedAt: null, beforeShot: null, actions: [], notice: '' };
-        if (await this.store.create(room)) return { code, token, seat: 0, room: publicRoom(room) };
+        if (await this.store.create(room)) return { code, token, seat: 0, room: publicRoom(room, new Map(), now) };
       }
       fail(503, 'room_unavailable', 'Could not create a room. Try again.');
     }
@@ -306,22 +399,44 @@ export class RoomService {
         const identity = normalizeIdentity(request.name, request.golfer);
         const token = this.bytes(32).toString('base64url');
         const next = clone(room);
-        next.seats.push({ ...identity, tokenHash: hash(token) });
+        next.seats.push({ ...identity, tokenHash: hash(token), joinedAt: now });
         next.revision++;
         next.updatedAt = now;
+        const live = await this.store.activity(room);
         if (await this.store.compareAndSet(code, room.revision, next)) {
-          return { code, token, seat: next.seats.length - 1, room: publicRoom(next) };
+          return { code, token, seat: next.seats.length - 1, room: publicRoom(next, live, now) };
         }
         continue;
       }
       const seat = authenticate(room, request.token);
-      if (request.op === 'poll' || request.op === 'join') { await this.flushRecords(room); return { room: publicRoom(room), seat }; }
-      const next = mutation(room, request, seat, now);
-      if (!next) { await this.flushRecords(room); return { room: publicRoom(room), seat }; }
-      if (this.records) next.recordEvents = [...(room.recordEvents || []), ...roomRecordEvents(room, next, request.op)];
-      if (await this.store.compareAndSet(code, room.revision, next)) {
-        await this.flushRecords(next);
-        return { room: publicRoom(next), seat };
+      if (request.op === 'leave' && room.status === 'lobby') {
+        room.seats.splice(seat, 1);
+        room.actions = [];
+        const revision = room.revision++;
+        room.updatedAt = now;
+        if (await this.store.compareAndSet(code, revision, room.seats.length ? room : null)) return { left: true };
+        continue;
+      }
+      const live = await this.store.activity(room, seat, activityUpdate(room, seat, request, now));
+      const change = ['poll', 'join', 'leave'].includes(request.op) ? null : mutation(room, request, seat, now, live);
+      if (!change) {
+        await this.flushRecords(room);
+        const response = { room: publicRoom(room, live, now), seat };
+        if (request.op === 'leave') response.left = true;
+        return response;
+      }
+      if (this.records) {
+        const events = roomRecordEvents(room, change.next, request.op);
+        // The same seats can play the same course again. Preserve first-round
+        // receipt IDs and keep retries stable within each subsequent round.
+        if (room.round > 1) {
+          for (const event of events) event.id = hash(`${room.round}:${event.id}`);
+        }
+        change.next.recordEvents = [...(room.recordEvents || []), ...events];
+      }
+      if (await this.store.compareAndSet(code, room.revision, change.next, change.absent, now)) {
+        await this.flushRecords(change.next);
+        return { room: publicRoom(change.next, live, now), seat: change.seat };
       }
     }
     fail(409, 'room_busy', 'The room is busy. Reload its state and retry.');

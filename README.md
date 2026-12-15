@@ -8,7 +8,7 @@ Download the [Mac and Windows playtest builds](https://github.com/smoock/breakfa
 
 ## Play
 
-Open `project.godot` in Godot and press **F6** with the main scene open, or **F5** to run the project. Choose 1–4 players, each golfer, Stroke Play or Skins, and a 3-, 9-, or 18-hole round. For a local three-hole round, choose **Random 3** or **Amen Corner**. The latter plays White Dogwood (11), Golden Bell (12) and Azalea (13) in order. On a phone, open **Set up round** for this choice. Online three-hole rounds still draw three distinct random holes. Nine-hole rounds offer Front 9 (1–9) or Back 9 (10–18). All eight golfers have distinct gameplay stats, shown as five segmented gold bars when choosing a player.
+Open `project.godot` in Godot and press **F6** with the main scene open, or **F5** to run the project. Choose 1–4 players, each golfer, Stroke Play or Skins, and a 3-, 9-, or 18-hole round. For a local three-hole round, choose **Random 3** or **Amen Corner**. The latter plays White Dogwood (11), Golden Bell (12) and Azalea (13) in order. On a phone, open **Set up round** for this choice. Online three-hole rounds still draw three distinct random holes. Nine-hole rounds offer Front 9 (1–9) or Back 9 (10–18). The eight starting golfers have distinct gameplay stats, shown as five segmented bars when choosing a player.
 
 The clubhouse **Settings** menu contains tees, swing-input guidance, sound, Parsec remote play and guest timing. Close it with Done or Escape; closing the Parsec card returns to Settings. Practice stays directly accessible on the home screen.
 
@@ -36,7 +36,7 @@ On a phone, swipe the fairway to aim and use the arrows for small changes. Hold 
 
 ## Golfer abilities
 
-Choose a play style with five ratings, each from 1–10 (higher is better). Every golfer has 30 points, with different strengths; the totals are a starting balance constraint, not proof that every build is equally strong. Ernie is the neutral all-rounder. The clubhouse and online-room selector show the same profiles used by gameplay.
+Choose a play style with five ratings, each from 1–10 (higher is better). The eight starting golfers each have 30 points and different strengths. Ernie is the neutral all-rounder. The clubhouse and online-room selector show the same profiles used by gameplay.
 
 | Stat | Effect |
 | --- | --- |
@@ -57,6 +57,15 @@ Choose a play style with five ratings, each from 1–10 (higher is better). Ever
 | Justin Thyme | 5 | 6 | 4 | 5 | 10 |
 | Bubba Waffles | 9 | 4 | 8 | 5 | 4 |
 
+<details>
+<summary>Secret menu · How to unlock the ninth golfer</summary>
+
+Make an egg-and-thyme sandwich in the clubhouse. On a phone, open **Set up round → Choose golfers**. For a single player slot, pick **Bready Couples → Ernie Eggs → Justin Thyme → Ernie Eggs → Bready Couples**. There's no time limit.
+
+The final pick selects **Bengal Benedict**, a tiger with 10/10 in Power, Accuracy, Touch, Putting and Composure. The unlock stays on this device or browser profile, including the browser's private-room picker. Other players can see Bengal in a room without unlocking him themselves.
+
+</details>
+
 Power uses rating 6 as the stock carry baseline: each point changes woods/hybrid by 2.5%, irons by 1.25%, and full wedges by 0.625%. Pitch, chip and putter distance scales stay unchanged. The recommended club, aiming marker and live distance estimates all use the selected golfer's adjusted range. For example, Rory's full driver is 310 yd and 7-iron 185 yd; Bready's are 268 yd and 172 yd.
 
 Accuracy, Touch and Putting multiply face deviation by `1 - (rating - 6) × 0.08`. The green contact zone widens with forgiveness. These ratings add no random spread, change no swing-path input, and never erase aim, slope, wind or overswing mistakes. Perfect contact remains perfect for every golfer. Mouse and keyboard share the same calculation.
@@ -65,7 +74,7 @@ Pressure is announced before swinging. Its speed multiplier is `1 + (10 - Compos
 
 Profiles live in `game/golfer_profiles.json`. Native exports include that file; the web build embeds the same data in the online lobby. Existing stored records are retained. These are initial gameplay tunings for playtesting, not real golfer measurements.
 
-Verification: `tests/golfer_stats_tests.gd` checks actual carry/roll, specialty forgiveness, club recommendations, pressure conditions, input parity, deterministic retries, practice and online snapshot restoration. `tests/golfer_stats_visual_qa.gd` clicks through all eight selections, names, a keyboard shot and the next player's turn; captures are saved to `/tmp/breakfast-stats-*.png`. The exported-browser journey is `node tests/golfer_stats_journey.mjs` with `WEB_URL` set to the local preview.
+Verification: `tests/golfer_stats_tests.gd` checks actual carry/roll, specialty forgiveness, club recommendations, pressure conditions, input parity, deterministic retries, practice and online snapshot restoration. `tests/golfer_stats_visual_qa.gd` clicks through the starting eight, the secret golfer unlock, names, a keyboard shot and the next player's turn; captures are saved to `/tmp/breakfast-stats-*.png`. The exported-browser journey is `node tests/golfer_stats_journey.mjs` with `WEB_URL` set to the local preview.
 
 ## Touch, practice, and tee options
 

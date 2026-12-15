@@ -1,7 +1,9 @@
 extends Node3D
 ## The Blender skin and rigid kit share the same address, swing and foot controls.
 const SHAFT_LENGTH:=1.16
+const Data=preload("res://game/data.gd")
 const MODEL=preload("res://game/assets/models/tour_golfer.glb")
+const BENGAL_HEAD=preload("res://game/assets/models/bengal_head.glb")
 const SKIN=["d2a079","d9a17f","cf9b79","d5a075","c99674","d5ae8f","ddb092","cda078"]
 const HAIR=["62412b","392c24","483225","211c18","2a211c","b8b8ad","795239","403027"]
 const BUILD=[0.94,1.06,0.98,0.96,1.18,1.04,0.90,0.94]
@@ -52,14 +54,28 @@ func configure(identity: int, shirt_color: Color, parts: Array) -> void:
 	add_child(model)
 	skeleton=model.get_node("GolferRig/Skeleton3D")
 	controls.resize(skeleton.get_bone_count())
-	build=BUILD[identity]
+	var bengal:=identity==Data.BENGAL
+	build=1.08 if bengal else BUILD[identity]
 	_control("Pelvis",self)
 	torso=_control("SwingTorso",self)
 	var head:=_control("Head",torso)
 	head.name="HeadPivot"
-	var palette: Dictionary={"Polo":shirt_color,"Skin":Color(SKIN[identity]),"Hair":Color(HAIR[identity])}
+	var palette: Dictionary={"Polo":shirt_color}
 	var dyed: Dictionary={}
-	var features: Array[String]=["Face","TourCap","ShoulderHair" if identity==0 else "WavyHair" if identity==7 else "CroppedHair"]
+	var features: Array[String]=[]
+	if bengal:
+		palette.Skin=Color("df812d")
+		var tiger:=BENGAL_HEAD.instantiate()
+		# Godot imports the painted vertices but leaves them off on the glTF material.
+		var face: MeshInstance3D=tiger.get_node("BengalHead")
+		var fur: StandardMaterial3D=face.get_active_material(0).duplicate()
+		fur.vertex_color_use_as_albedo=true
+		face.material_override=fur
+		head.add_child(tiger)
+	else:
+		palette.Skin=Color(SKIN[identity])
+		palette.Hair=Color(HAIR[identity])
+		features=["Face","TourCap","ShoulderHair" if identity==0 else "WavyHair" if identity==7 else "CroppedHair"]
 	for item: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
 		if item.name in [&"Driver",&"Iron",&"Putter"]:
 			continue

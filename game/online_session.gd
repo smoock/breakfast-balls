@@ -5,6 +5,7 @@ extends RefCounted
 signal outbound(payload: String)
 
 const VERSION: int=1
+const RESULT_SECONDS: float=3.0
 const Data=preload("res://game/data.gd")
 const PHASES: Array=["aim","flight","result","scorecard","finished"]
 const SCALARS: Array=[
@@ -20,6 +21,7 @@ const VECTORS: Array=["ball_pos","last_safe","shot_origin","velocity"]
 var game: Node
 var active: bool=false
 var seat: int=-1
+var cover_seat: int=-1
 var revision: int=-1
 var can_act: bool=false
 var pending: bool=false
@@ -27,9 +29,39 @@ var applying: bool=false
 var settle_queued: bool=false
 var saved_records_enabled: bool=true
 var saved_setup: Dictionary={}
+var view: int=0
+var turn_cue: float=0.0
+var result_delay: float=0.0
+var recap: String=""
+
+func owns_turn() -> bool:
+	return can_act and seat==(cover_seat if cover_seat>=0 else game.player_index)
 
 func can_control() -> bool:
-	return not active or (can_act and not pending and not settle_queued and seat==game.player_index)
+	return not active or (owns_turn() and not pending and not settle_queued)
+
+func cycle_view() -> void:
+	if not active or pending or not game.state in ["aim","flight"]: return
+	if can_control():
+		if game.state=="aim": game.overview=not game.overview
+		return
+	view=(view+1)%3
+	game.overview=view==1
+
+func update(delta: float) -> void:
+	turn_cue=maxf(0,turn_cue-delta)
+	# Start the handoff after the server accepts the result. A retry or an
+	# opening mulligan must never pass the turn.
+	if game.state!="result" or game.breakfast_offer:
+		result_delay=0
+	elif can_control() and not game.help_open:
+		if result_delay<=0: result_delay=RESULT_SECONDS
+		result_delay=maxf(0,result_delay-delta)
+		if result_delay<=0: game.advance_turn()
+
+func request_rematch() -> void:
+	if active and seat==0 and game.state=="finished" and not pending:
+		outbound.emit(JSON.stringify({"action":"request_rematch"}))
 
 func _enter(local_seat: int) -> void:
 	if not active:
@@ -45,25 +77,59 @@ func receive(payload: String) -> void:
 	if not message is Dictionary: return
 	match str(message.get("type","")):
 		"start": _start(message)
+		"rematch":
+			if active and seat==0 and game.state=="finished" and not pending:
+				_start(message)
+		"preview":
+			if active and not can_control() and not pending and game.state=="aim" and int(message.get("revision",-1))==revision:
+				_preview(message.get("prep"))
 		"apply":
 			var data=message.get("snapshot")
 			if not data is Dictionary or not valid_snapshot(data): return
 			var incoming_revision: int=int(message.get("revision",0))
 			if active and incoming_revision<revision: return
 			_enter(clampi(int(message.get("seat",-1)),-1,3))
-			revision=incoming_revision
-			can_act=bool(message.get("canAct",false)); pending=false
+			if bool(message.get("canAct",false)): view=0
 			apply_snapshot(data)
+			_accept_control(message,incoming_revision)
 		"ack":
 			if not active: return
 			var incoming_revision: int=int(message.get("revision",0))
 			if incoming_revision<revision: return
-			revision=incoming_revision; can_act=bool(message.get("canAct",false)); pending=false
+			_accept_control(message,incoming_revision)
 		"lock":
 			if active:
 				pending=true
 				game.cancel_swing_input()
 		"leave": leave()
+
+func _accept_control(message: Dictionary,incoming_revision: int) -> void:
+	var previously_acting: bool=can_act
+	revision=incoming_revision
+	cover_seat=clampi(int(message.get("coverSeat",-1)),-1,3)
+	can_act=bool(message.get("canAct",false))
+	pending=false
+	if game.state=="aim" and can_control() and not previously_acting:
+		view=0
+		game.overview=false
+		turn_cue=2.0
+		if game.sound_enabled: game.audio.chime()
+	if game.state!="aim" or not can_control(): turn_cue=0.0
+	if game.state!="result" or game.breakfast_offer: result_delay=0.0
+	elif can_control() and result_delay<=0: result_delay=RESULT_SECONDS
+
+func _preview(prep) -> void:
+	# Spectators follow the setup without changing the ball or the owner's power mark.
+	if not prep is Dictionary: return
+	for key in ["aim","club","spin","shot_style"]:
+		if not _finite_number(prep.get(key)): return
+	if prep.club<0 or prep.club>=Data.CLUBS.size() or absf(prep.spin)>1 or prep.shot_style<0 or prep.shot_style>=Data.SHOT_STYLES.size(): return
+	if game.aim==prep.aim and game.club==prep.club and game.spin==prep.spin and game.shot_style==prep.shot_style: return
+	game.aim=float(prep.aim)
+	game.club=int(prep.club)
+	game.spin=int(prep.spin)
+	game.shot_style=int(prep.shot_style)
+	game._update_marker()
 
 func _start(message: Dictionary) -> void:
 	var seats=message.get("seats",[])
@@ -72,6 +138,7 @@ func _start(message: Dictionary) -> void:
 	for entry in seats:
 		if not entry is Dictionary: return
 	_enter(clampi(int(message.get("seat",0)),0,seats.size()-1))
+	view=0; cover_seat=-1; turn_cue=0; result_delay=0
 	applying=true
 	game.player_count=seats.size()
 	game.mode=clampi(int(config.get("mode",0)),0,2)
@@ -84,12 +151,14 @@ func _start(message: Dictionary) -> void:
 		game.roster[index]=clampi(int(seats[index].get("golfer",index)),0,Data.GOLFERS.size()-1)
 	game.help_open=false
 	game.start_round()
-	applying=false; revision=-1; can_act=true; pending=false
-	publish("start")
+	applying=false; can_act=true; pending=false
+	publish(message.type)
 
 func leave() -> void:
 	if not active: return
-	active=false; can_act=false; pending=false; seat=-1; revision=-1; settle_queued=false
+	active=false; can_act=false; pending=false; seat=-1; cover_seat=-1; revision=-1; settle_queued=false
+	view=0; turn_cue=0; result_delay=0; recap=""
+	game.sync_group_balls()
 	game.records_enabled=saved_records_enabled
 	for field in saved_setup: game.set(field,saved_setup[field])
 	saved_setup.clear()
@@ -101,6 +170,7 @@ func publish(action: String) -> void:
 	# currently active golfer (advance may already have selected the next one).
 	if action!="start" and not can_act: return
 	pending=true
+	turn_cue=0; result_delay=0
 	game.cancel_swing_input()
 	outbound.emit(JSON.stringify({"action":action,"snapshot":snapshot()},"",false,true))
 
@@ -116,6 +186,7 @@ func _publish_settle() -> void:
 func snapshot() -> Dictionary:
 	var result: Dictionary={"schema_version":VERSION,"round_holes":game.round_holes.duplicate(),"players":[],"ball_visible":game.ball.visible,"wind":[game.wind.x,game.wind.y],"tree_hits":[]}
 	result["record_lie"]=game.course.lie_at(game.ball_pos)
+	result.recap=recap
 	for field in SCALARS: result[field]=game.get(field)
 	for field in VECTORS: result[field]=_vector_array(game.get(field))
 	for player in game.players:
@@ -206,7 +277,9 @@ func apply_snapshot(data: Dictionary) -> void:
 		for index in hits.slice(0,256):
 			if _finite_number(index) and int(index)>=0 and int(index)<game.course.trees.size(): game.tree_hits[int(index)]=true
 	game._sync_ball_visual(); game.ball.visible=bool(data.get("ball_visible",true))
-	game.cancel_swing_input(); game.focus_paused=false; game.overview=false
+	game.sync_group_balls()
+	recap=str(data.get("recap","")).left(64)
+	game.cancel_swing_input(); game.focus_paused=false; game.overview=view==1
 	game.planned_power=0.0; game.fast_flight=false
 	game.pending_shot_records.clear(); game.record_notice=""; game.replay_path.clear()
 	game.trail.clear(); game.trail_tick=0.0; game.result_time=0.0

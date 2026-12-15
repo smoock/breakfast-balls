@@ -19,6 +19,13 @@ func _ready() -> void:
 		set_process(false)
 		return
 	browser_window=JavaScriptBridge.get_interface("window")
+	# A player can reload before Godot's filesystem syncs. Keep the browser's
+	# swing preference in step with the immediate unlock in the lobby.
+	var launcher=browser_window.BreakfastLaunch
+	if launcher!=null:
+		var style=launcher.inputStyle
+		if style=="0" or style=="1": game.input_style=int(style)
+		game.input_style_changed.connect(func(value: int): launcher.saveInputStyle(value))
 	browser_document=JavaScriptBridge.get_interface("document")
 	browser_canvas=browser_document.getElementById("canvas")
 	# Hold callback references for the node's lifetime. Browser focus changes are
@@ -44,7 +51,14 @@ func _ready() -> void:
 		online_callback=JavaScriptBridge.create_callback(_on_online_message)
 		game.online.outbound.connect(_send_online_message)
 		online_browser.ready(online_callback)
+		game.bengal_discovered.connect(_unlock_bengal)
+		# A quick reload can happen before Godot finishes syncing preferences to IndexedDB.
+		if online_browser.bengalUnlocked: game.bengal_unlocked=true
+		elif game.bengal_unlocked: _unlock_bengal()
 	_publish()
+
+func _unlock_bengal() -> void:
+	online_browser.unlockBengal()
 
 func _on_online_message(arguments: Array) -> void:
 	if arguments.size()!=1 or not arguments[0] is String: return
@@ -120,10 +134,14 @@ static func snapshot(source: Node) -> Dictionary:
 		"online_active":source.online.active,"online_seat":source.online.seat,
 		"online_can_act":source.online.can_control(),"online_pending":source.online.pending,
 		"online_revision":source.online.revision,
+		"online_view":source.online.view,"online_turn_cue":source.online.turn_cue,
+		"online_cover":source.online.cover_seat,"online_recap":source.online.recap,
+		"online_result_delay":source.online.result_delay,
 		"hole_index":source.hole_index,"hole_number":source.hole_index+1,
 		"round_position":source.round_position,"round_length":source.round_length,
-		"amen_corner":source.amen_corner,"overview":source.overview,
+		"nine_side":source.nine_side,"amen_corner":source.amen_corner,"overview":source.overview,
 		"mode":source.mode,"club":source.club,"charge":source.charge,
+		"spin":source.spin,"shot_style":source.shot_style,
 		"swing_power":source.swing_power(),"keyboard_charge":source.keyboard_charge,
 		"dragging":source.dragging,"aiming_drag":source.aiming_drag,
 		"input_style":source.input_style,"settings_open":source.settings_open,

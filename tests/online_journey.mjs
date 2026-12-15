@@ -7,12 +7,24 @@ import { chromium } from 'playwright';
 const url = process.env.WEB_URL || 'http://127.0.0.1:8061';
 const artifacts = new URL('../test-results/', import.meta.url);
 await mkdir(artifacts, { recursive: true });
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chrome', headless: process.env.HEADED !== '1' });
+// Opt-in for CPU-only Linux runners. Mesa's no-op driver runs the exported game
+// and real browser inputs but does not draw pixels or produce useful screenshots.
+const noRaster = process.env.GALLIUM_NOOP === '1';
+if (noRaster) console.log('Functional run only: Mesa rasterization disabled.');
+const browser = await chromium.launch({
+  channel: process.env.BROWSER_CHANNEL || 'chrome', headless: process.env.HEADED !== '1',
+  ...(noRaster && {
+    args: ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist'],
+    env: { ...process.env, EGL_PLATFORM: 'surfaceless', LIBGL_ALWAYS_SOFTWARE: '1' },
+  }),
+});
 const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
 const pages = await Promise.all(contexts.map(context => context.newPage()));
 const errors = [];
 const checks = [];
-for (const [index, page] of pages.entries()) {
+let watchedFlight = false;
+async function observe(index, page) {
+  page.setDefaultTimeout(90000);
   await page.setViewportSize({ width: 1440, height: 1000 });
   page.on('pageerror', error => errors.push(`seat ${index}: ${error.message}`));
   page.on('response', async response => {
@@ -25,22 +37,19 @@ for (const [index, page] of pages.entries()) {
     if (message.type() === 'error') errors.push(`seat ${index}: ${message.text()}`);
   });
 }
-const [host, guest] = pages;
+await Promise.all(pages.map((page, index) => observe(index, page)));
+const host = pages[0];
+let guest = pages[1];
 const state = page => page.evaluate(() => window.__breakfastBallsState);
 const pass = label => { checks.push(label); console.log('PASS', label); };
 async function wait(page, predicate, argument = null) {
   await page.waitForFunction(predicate, argument, { timeout: 90000 });
 }
-async function phase(page, expected) {
-  await wait(page, expected => window.__breakfastBallsState?.state === expected, expected);
-}
 async function settledPair(expected, seat) {
-  for (const page of pages) {
-    await wait(page, ({ expected, seat }) => {
-      const s = window.__breakfastBallsState;
-      return s?.state === expected && s.player_index === seat && !s.online_pending;
-    }, { expected, seat });
-  }
+  await Promise.all(pages.map(page => wait(page, ({ expected, seat }) => {
+    const s = window.__breakfastBallsState;
+    return s?.online_active && s.state === expected && s.player_index === seat && !s.online_pending;
+  }, { expected, seat })));
   // Wait for the saved revision to reach both clients, not just predicted visuals.
   const revision = (await state(pages[seat])).online_revision;
   await wait(pages[1 - seat], revision => window.__breakfastBallsState?.online_revision === revision, revision);
@@ -49,19 +58,36 @@ async function settledPair(expected, seat) {
   assert.deepEqual(snapshots[0].player_scores, snapshots[1].player_scores);
   assert.deepEqual(snapshots[0].ball, snapshots[1].ball);
 }
-async function swing(seat) {
+async function swing(seat, skipResult = false) {
   const player = pages[seat];
   const watcher = pages[1 - seat];
   await wait(player, () => window.__breakfastBallsState?.online_can_act && !window.__breakfastBallsState?.online_pending);
+  const before = (await state(player)).online_revision;
   await player.locator('#canvas').focus();
   await player.keyboard.down('Space');
   await wait(player, () => window.__breakfastBallsState?.charge > 0.3);
   await player.keyboard.up('Space');
-  await phase(player, 'flight');
-  await phase(watcher, 'flight');
-  pass(`seat ${seat + 1} swings and the other computer watches flight`);
-  await settledPair('result', seat);
-  pass('both computers agree on the saved shot result');
+  // A delayed spectator can get the result or next turn on their first poll.
+  // Compare positions at the next stable checkpoint, not during auto-advance.
+  await Promise.all([
+    wait(watcher, previous => {
+      const s = window.__breakfastBallsState;
+      return s?.online_revision > previous && (s.state === 'flight' || s.online_revision > previous + 1);
+    }, before).then(async () => {
+      if ((await state(watcher)).state === 'flight') watchedFlight = true;
+    }),
+    (async () => {
+      await wait(player, () => window.__breakfastBallsState?.state === 'flight');
+      await wait(player, () => {
+        const s = window.__breakfastBallsState;
+        return s?.state === 'result' && !s.online_pending && s.online_result_delay > 0;
+      });
+      if (skipResult) await advance(seat);
+    })(),
+  ]);
+  await settledPair(seat ? 'scorecard' : 'aim', 1);
+  assert.equal((await state(watcher)).online_revision, before + 3);
+  pass(`seat ${seat + 1} swings and both clients agree after ${skipResult ? 'Enter' : 'automatic advance'}`);
 }
 async function advance(seat) {
   await pages[seat].locator('#canvas').focus();
@@ -71,16 +97,52 @@ async function advance(seat) {
 try {
   await host.goto(url);
   await host.locator('#play-online').click();
+  const picker = host.locator('#online-golfer');
+  assert.equal(await picker.locator('option').count(), 8);
+  for (const id of [5, 0, 6, 0, 5]) await picker.selectOption(String(id));
+  assert.equal(await picker.inputValue(), '8');
+  assert.equal(await picker.locator('option:checked').textContent(), 'Bengal Benedict');
+  const stats = host.locator('#online-golfer-stats');
+  assert.equal(await stats.locator('[role="meter"][aria-valuenow="10"]').count(), 5);
+  await stats.locator('img').evaluate(image => image.decode());
+  await host.screenshot({ path: fileURLToPath(new URL('online-unlocked.png', artifacts)) });
+  pass('the online picker unlocks Bengal Benedict with five maxed stats');
   await host.locator('#online-name').fill('ALPHA');
+
   await host.locator('#online-mode').selectOption('2');
   await host.locator('#online-create').click();
   await host.locator('#online-room-code').waitFor({ state: 'visible' });
   const code = (await host.locator('#online-room-code').textContent()).trim();
   console.log('Room created; joining second browser.');
   assert.match(code, /^[A-Z2-9]{6}$/);
-  await guest.goto(`${url}/?room=${code}`);
+  const invite = new URL(url);
+  invite.searchParams.set('room', code);
+  await guest.goto(invite.href);
+  await guest.locator('#online-name').fill('GUEST');
+  assert.equal(await guest.locator('#online-create').isVisible(), false);
+  await guest.locator('#online-name').press('Enter');
+  await guest.locator('#online-room-code').waitFor();
+  assert.equal(await guest.locator('#online-room-code').textContent(), code);
+  await host.locator('#online-start:enabled').waitFor();
+  assert.match(await host.locator('#online-roster').innerText(), /GUEST/);
+  pass('pressing Enter on an invite joins the intended room');
+  await guest.locator('#online-lobby-leave').click();
+  await guest.waitForURL(url => !url.searchParams.has('room'));
+  await host.locator('#online-start:disabled').waitFor();
+  assert.equal(await host.locator('#online-roster li').count(), 1);
+  pass('leaving the lobby frees the seat and prevents starting alone');
+
+  await guest.goto(invite.href);
+  assert.equal(await guest.locator('#online-golfer option[value="8"]').count(), 0);
   await guest.locator('#online-name').fill('BRAVO');
+
+  const profile = guest.locator('#online-golfer-stats');
+  const firstStats = await profile.innerText();
   await guest.locator('#online-golfer').selectOption('7');
+  assert.equal(await profile.getByRole('meter').count(), 5);
+  assert.notEqual(await profile.innerText(), firstStats);
+  pass('invite shows the selected golfer’s abilities');
+  await guest.locator('#online-remember').check();
   assert.equal(await guest.locator('#online-code').inputValue(), code);
   await guest.locator('#online-join').click();
   await host.locator('#online-start').waitFor({ state: 'visible' });
@@ -88,26 +150,44 @@ try {
   await host.locator('#online-start').click();
   console.log('Starting the shared round.');
   await settledPair('aim', 0);
+  for (const page of pages) {
+    assert.equal((await state(page)).golfer, 8);
+    assert.deepEqual((await state(page)).golfer_ratings, [10, 10, 10, 10, 10]);
+  }
+  pass('the second browser sees Bengal on the tee without unlocking him');
   assert.equal((await state(host)).online_seat, 0);
   assert.equal((await state(guest)).online_seat, 1);
   pass('invite link joins a second independent browser and starts a shared round');
 
+  const opening = await state(host);
+  await host.locator('#canvas').focus();
+  await host.keyboard.press('e');
+  await wait(host, club => window.__breakfastBallsState?.club !== club, opening.club);
+  await wait(guest, club => window.__breakfastBallsState?.club === club, (await state(host)).club);
+  pass('spectator sees the new club before the swing');
   await guest.locator('#canvas').focus();
-  await guest.keyboard.press('ArrowDown');
+  for (const view of [1, 2, 0]) {
+    await guest.keyboard.press('v');
+    await wait(guest, expected => window.__breakfastBallsState?.online_view === expected, view);
+  }
+  assert.equal((await state(host)).online_view, 0);
+  pass('spectator can cycle all three local camera views');
+  await guest.locator('#online-reactions button[data-reaction="0"]').click();
+  await host.locator('#online-cheers').getByText(/Nice shot/i).waitFor();
+  assert.match(await host.locator('#online-cheers').textContent(), /BRAVO/);
+  assert.equal((await state(host)).online_revision, opening.online_revision);
+  pass('reaction reaches the other player without advancing the round');
+
+  await guest.locator('#canvas').focus();
   await guest.keyboard.down('Space');
   await guest.waitForTimeout(600);
   await guest.keyboard.up('Space');
   await guest.keyboard.press('Enter');
   assert.equal((await state(guest)).strokes, 0);
   assert.equal((await state(guest)).keyboard_charge, false);
-  assert.equal((await state(guest)).planned_power, 0);
-  pass('watching player cannot set power, swing or advance someone else’s turn');
+  pass('watching player cannot swing or advance someone else’s turn');
 
   await host.locator('#canvas').focus();
-  await host.keyboard.press('ArrowDown');
-  await wait(host, () => Math.abs(window.__breakfastBallsState.planned_power - 0.99) < 0.001);
-  assert.equal((await state(guest)).planned_power, 0);
-  pass('the golfer can set power without changing the spectator view');
   await host.keyboard.down('Space');
   await wait(host, () => window.__breakfastBallsState?.charge > 0.1);
   await host.locator('#canvas').evaluate(canvas => canvas.blur());
@@ -118,13 +198,9 @@ try {
   pass('focus loss cancels an unfinished online swing without pausing the room');
 
   for (let hole = 0; hole < 3; hole++) {
-    await swing(0);
-    await advance(0);
-    await settledPair('aim', 1);
+    await swing(0, hole === 1);
+    assert.match((await state(guest)).online_recap, /ALPHA/);
     if (hole === 0) {
-      assert.equal((await state(host)).planned_power, 0);
-      assert.equal((await state(guest)).planned_power, 0);
-      pass('the new turn starts with a fresh power choice on both devices');
       const before = await state(guest);
       await guest.reload();
       await wait(guest, () => window.__breakfastBallsState?.online_active && window.__breakfastBallsState?.state === 'aim');
@@ -140,30 +216,68 @@ try {
       await contexts[0].setOffline(false);
       await host.waitForFunction(() => !/reconnect|offline/i.test(document.getElementById('online-bar-status').textContent), null, { timeout: 30000 });
       pass('temporary network interruption reconnects without losing the round');
+
+      await guest.locator('#online-leave').click();
+      await guest.waitForURL(url => !url.searchParams.has('room'));
+      await guest.close();
+      await host.locator('#online-cover').click();
+      await wait(host, () => {
+        const s = window.__breakfastBallsState;
+        return s?.online_can_act && s.online_cover === 0 && s.player_index === 1;
+      });
+      guest = pages[1] = await contexts[1].newPage();
+      await observe(1, guest);
+      await guest.goto(url);
+      await guest.locator('#play-online').click();
+      await guest.locator('#online-resume-room').click();
+      await settledPair('aim', 1);
+      assert.equal((await state(guest)).online_can_act, false);
+      await guest.locator('#online-reclaim').click();
+      await wait(guest, () => window.__breakfastBallsState?.online_can_act);
+      await settledPair('aim', 1);
+      assert.equal((await state(host)).online_can_act, false);
+      assert.equal((await state(guest)).online_seat, 1);
+      assert.deepEqual((await state(guest)).player_strokes, before.player_strokes);
+      pass('away golfer resumes in a new tab and reclaims the covered turn');
     }
     await swing(1);
-    await advance(1);
-    await settledPair('scorecard', 1);
     pass(`both golfers share the scorecard for pin ${hole + 1}`);
     await advance(1);
     await settledPair(hole === 2 ? 'finished' : 'aim', hole === 2 ? 1 : 0);
   }
   pass('both computers finish the full three-hole Pin Challenge');
+  assert.ok(watchedFlight, 'the other player should see ball flight during the round');
+  pass('spectator saw a live ball flight during the round');
   const final = await Promise.all(pages.map(state));
   assert.equal(final[0].player_scores[0].length, 3);
   assert.deepEqual(final[0].player_scores, final[1].player_scores);
+  if (!noRaster) {
+    for (const [seat, page] of pages.entries()) {
+      await page.screenshot({ path: fileURLToPath(new URL(`online-seat-${seat + 1}.png`, artifacts)) });
+    }
+  }
+  assert.equal(await guest.locator('#online-rematch').isVisible(), false);
+  await host.locator('#online-rematch').click();
+  await settledPair('aim', 0);
+  for (const [seat, page] of pages.entries()) {
+    const start = await state(page);
+    assert.equal(await page.locator('#online-bar-code').textContent(), code);
+    assert.equal(start.online_seat, seat);
+    assert.deepEqual(start.player_tags, ['ALPHA', 'BRAVO']);
+    assert.deepEqual(start.player_scores, [[], []]);
+    assert.deepEqual(start.player_strokes, [0, 0]);
+  }
+  pass('host starts a clean rematch with the same golfers and room');
   // Offline simulation intentionally creates failed network console messages.
   const unexpectedErrors = errors.filter(error => !/ERR_INTERNET_DISCONNECTED|Failed to fetch|net::ERR_NETWORK_CHANGED/.test(error));
   assert.deepEqual(unexpectedErrors, []);
-  for (const [seat, page] of pages.entries()) {
-    await page.screenshot({ path: fileURLToPath(new URL(`online-seat-${seat + 1}.png`, artifacts)) });
-  }
-  await writeFile(new URL('online-report.json', artifacts), JSON.stringify({ url, checks, final, errors }, null, 2));
+  await writeFile(new URL('online-report.json', artifacts), JSON.stringify({ url, noRaster, checks, final, errors }, null, 2));
   console.log(`ONLINE_JOURNEY: ${checks.length} checks passed.`);
 } catch (error) {
   console.error('STATES', JSON.stringify(await Promise.all(pages.map(page => state(page).catch(() => null)))));
   console.error('ERRORS', errors);
   for (const [seat, page] of pages.entries()) {
+    if (noRaster || page.isClosed()) continue;
     await page.screenshot({ path: fileURLToPath(new URL(`online-failure-${seat + 1}.png`, artifacts)) }).catch(() => {});
   }
   throw error;

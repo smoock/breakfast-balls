@@ -52,7 +52,7 @@ func run() -> void:
 	if not (turf.get_shader_parameter("turf_grain") is Texture2D and turf.get_shader_parameter("canopy_map") is Texture2D and turf.get_shader_parameter("pine_straw") is Texture2D):
 		printerr("MISSING TURF DETAIL")
 		failures += 1
-	for i in range(8):
+	for i in game.Data.GOLFERS.size():
 		if load("res://game/assets/portraits/golfer-%d.png"%i)==null:
 			printerr("MISSING PORTRAIT: %d"%i); failures+=1
 	game.sound_enabled=true; game._start_music()

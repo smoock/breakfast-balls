@@ -1,9 +1,13 @@
 extends Node3D
 
+signal bengal_discovered
+signal input_style_changed(style: int)
+
 const Data = preload("res://game/data.gd")
 const ShotGuide = preload("res://game/shot_guide.gd")
 const Course = preload("res://game/course.gd")
 const Hud = preload("res://game/hud.gd")
+const Splash = preload("res://game/splash.gd")
 const Character=preload("res://game/character.gd")
 const SharedRecords=preload("res://game/shared_records.gd")
 const PlayerFeedback=preload("res://game/player_feedback.gd")
@@ -14,6 +18,7 @@ const YARD: float = 0.9144
 const ADDRESS_GRIP:=Vector3(0,1.00,-0.42)
 const ADDRESS_SHAFT:=Vector3(0.10,-0.90,-0.66)
 const BALL_RADIUS := 0.075
+const BALL_COLOR := Color("f5f4ed")
 const BALL_GROUND_CLEARANCE := Course.BALL_GROUND_CLEARANCE
 const PUTT_CAPTURE_RADIUS := Course.CUP_RADIUS - BALL_RADIUS
 const PUTT_MAX_ENTRY_SPEED := 2.5 # metres per second at the cup
@@ -23,6 +28,7 @@ var sun: DirectionalLight3D
 var hud: Control
 var player_feedback: Control
 var ball: MeshInstance3D
+var parked_balls: Array[MeshInstance3D]=[]
 var golfer: Node3D
 var marker: Node3D
 var trajectory: MeshInstance3D
@@ -44,6 +50,7 @@ var round_holes: Array = []
 var round_position: int = 0
 var roster: Array = [0,1,2,3]
 var active_slot: int = 0
+var bengal_unlocked := false
 var players: Array = []
 var player_index: int = 0
 var hole_index: int = 0
@@ -259,14 +266,27 @@ func plan_at(world_xz: Vector2) -> void:
 func set_input_style(value: int) -> void:
 	input_style=clampi(value,0,1)
 	cancel_swing_input()
+	_save_preferences()
+	input_style_changed.emit(input_style)
+
+func unlock_bengal() -> void:
+	if bengal_unlocked: return
+	bengal_unlocked=true
+	_save_preferences()
+	bengal_discovered.emit()
+	if sound_enabled: audio.chime()
+
+func _save_preferences() -> void:
 	var config:=ConfigFile.new()
 	config.set_value("controls","input_style",input_style)
+	config.set_value("unlock","bengal",bengal_unlocked)
 	config.save(preferences_path)
 
 func _load_preferences() -> void:
 	var config:=ConfigFile.new()
 	if config.load(preferences_path)==OK:
 		input_style=clampi(int(config.get_value("controls","input_style",0)),0,1)
+		bengal_unlocked=config.get_value("unlock","bengal",false)==true
 
 func style_index() -> int:
 	return shot_style if club>=9 and club<=12 else 0
@@ -384,6 +404,7 @@ func _save_leaderboard() -> void:
 
 func begin_name_entry() -> void:
 	if online.active: return
+	hud.reset_golfer_picks()
 	if is_web(): remote_timing_enabled=false
 	timing_offsets=[0.0,0.0,0.0,0.0]
 	name_entry_index=0
@@ -541,7 +562,7 @@ func _ready() -> void:
 	add_child(sun)
 	course=Course.new(); add_child(course); course.build(0)
 	camera=Camera3D.new(); camera.far=1500; camera.fov=58; add_child(camera); camera.current=true
-	ball = course.sphere(Vector3.ZERO, BALL_RADIUS, Color("f5f4ed"), self)
+	ball = course.sphere(Vector3.ZERO, BALL_RADIUS, BALL_COLOR, self)
 	var cover := ball.material_override as StandardMaterial3D
 	cover.roughness = 0.44
 	cover.normal_enabled = true
@@ -572,6 +593,8 @@ func _ready() -> void:
 		var bridge:=WebBridge.new()
 		bridge.game=self
 		add_child(bridge)
+	elif get_tree().current_scene == self and Splash.should_animate():
+		layer.add_child(Splash.new())
 	qa_mode="--qa" in OS.get_cmdline_user_args()
 	if "--qa-play" in OS.get_cmdline_user_args(): start_round()
 	if "--qa-green" in OS.get_cmdline_user_args():
@@ -776,14 +799,17 @@ func _extent_from_launch() -> float:
 	return lerpf(0.18,1.0,sqrt(clampf(carry/stock,0.0,1.0)))
 
 func _sync_ball_visual(simulation_step:=false) -> void:
+	ball.position=ball_visual_position(ball_pos,simulation_step)
+
+func ball_visual_position(lie: Vector3, simulation_step:=false) -> Vector3:
 	# The simulation stores rolling centres at a fixed clearance. Rest the
 	# rendered cover on the same ground while keeping scores and snapshots stable.
-	var center:=ball_pos+Vector3.UP*(BALL_RADIUS-BALL_GROUND_CLEARANCE)
+	var center:=lie+Vector3.UP*(BALL_RADIUS-BALL_GROUND_CLEARANCE)
 	if not simulation_step:
 		# Replays interpolate between samples; restored and authored lies can be
 		# below the regular rolling clearance. A normal physics step already clamps it.
 		center.y=maxf(center.y,course.height_at(center.x,center.z)+BALL_RADIUS)
-	ball.position=center
+	return center
 
 func _align_golfer() -> void:
 	# Feet run along the target line; the golfer faces across it toward the ball.
@@ -795,6 +821,7 @@ func _align_golfer() -> void:
 
 func start_round() -> void:
 	if online.active and not online.applying: return
+	hud.reset_golfer_picks()
 	if is_web(): remote_timing_enabled=false
 	focus_paused=false
 	round_tees=0 if mode==CLOSEST_TO_PIN or practice_active else tees
@@ -822,6 +849,7 @@ func select_round_holes(count: int,side: int) -> Array:
 
 func start_hole() -> void:
 	breakfast_offer=false; pending_shot_records.clear()
+	online.recap=""
 	course.build(hole_index,round_tees)
 	wind=Vector2(sin(hole_index*2.6+0.7),cos(hole_index*1.7))*float(3+hole_index%7)
 	for p in players:
@@ -834,6 +862,7 @@ func _prepare_turn() -> void:
 	# the menu with a different player slot selected.
 	state="aim"
 	ball_pos=players[player_index].pos
+	if online.active: sync_group_balls()
 	last_safe=ball_pos
 	_sync_ball_visual()
 	ball.visible=true
@@ -871,6 +900,28 @@ func _set_initial_aim() -> void:
 	# release and rollout to the golfer.
 	var landing: Vector3 = ShotGuide.predict(self).target
 	aim = atan2(course.center_x(landing.z) - ball_pos.x, ball_pos.z - landing.z)
+
+func has_parked_ball(index: int) -> bool:
+	if index==player_index or index>=players.size(): return false
+	var p: Dictionary=players[index]
+	if p.strokes==0: return false
+	return not p.done or (p.challenge_shot.get("valid",false) and not p.challenge_shot.get("holed",false))
+
+func sync_group_balls() -> void:
+	# Reuse the live ball mesh. Other lies are visual only and never collide.
+	var material: StandardMaterial3D=ball.material_override
+	material.albedo_color=Data.SEAT_COLORS[player_index] if online.active else BALL_COLOR
+	while online.active and parked_balls.size()<players.size():
+		var other:=MeshInstance3D.new()
+		other.mesh=ball.mesh
+		var cover:=material.duplicate() as StandardMaterial3D
+		cover.albedo_color=Data.SEAT_COLORS[parked_balls.size()]
+		other.material_override=cover
+		add_child(other)
+		parked_balls.append(other)
+	for i in range(parked_balls.size()):
+		parked_balls[i].visible=online.active and has_parked_ball(i)
+		if parked_balls[i].visible: parked_balls[i].position=ball_visual_position(players[i].pos)
 
 func distance_to_pin() -> float:
 	return Vector2(ball_pos.x-course.pin.x,ball_pos.z-course.pin.z).length()/YARD
@@ -1303,6 +1354,7 @@ func take_breakfast_ball() -> void:
 	breakfast_offer=false; pending_shot_records.clear(); record_notice=""
 	velocity=Vector3.ZERO; replay_path.clear(); result_title=""; result_detail=""
 	last_shot="FRESH EGG. FRESH START."
+	if online.active: online.recap="%s took a Breakfast Ball"%p.tag
 	_prepare_turn()
 	breakfast_flash=2.8
 	if sound_enabled: audio.crack()
@@ -1332,6 +1384,14 @@ func _finish_challenge_shot(holed: bool=false,miss_reason: String="") -> void:
 func advance_turn() -> void:
 	if not can_control_turn() or state!="result": return
 	if practice_active: retry_practice(); return
+	if online.active:
+		# Store the just-played shot in the next checkpoint. A spectator may
+		# poll after the result has already been dismissed.
+		var who: String=players[player_index].tag
+		if mode==CLOSEST_TO_PIN or players[player_index].done or "PENALTY" in result_title:
+			online.recap="%s · %s"%[who,result_title]
+		else:
+			online.recap="%s · %s · %s to pin"%[who,shot_distance_text(shot_distance),distance_text()]
 	_commit_shot_records()
 	var all_done: bool=true
 	for p in players:
@@ -1349,7 +1409,7 @@ func advance_turn() -> void:
 		if mode==1:
 			if winner>=0:
 				players[winner].skins+=skin_pot
-				hole_message="%s wins %d %s!" % [Data.GOLFERS[players[winner].golfer][0],skin_pot,"skin" if skin_pot==1 else "skins"]
+				hole_message="%s wins %d %s!" % [players[winner].tag if online.active else Data.GOLFERS[players[winner].golfer][0],skin_pot,"skin" if skin_pot==1 else "skins"]
 				skin_pot=1
 			else:
 				skin_pot+=1
@@ -1406,8 +1466,9 @@ func winners_text() -> String:
 	var names: Array=[]
 	for i in range(players.size()):
 		var score: int=players[i].skins if mode==1 else total_score(i)
-		if (mode==1 and score>best) or (mode==0 and score<best): best=score; names=[Data.GOLFERS[players[i].golfer][0]]
-		elif score==best: names.append(Data.GOLFERS[players[i].golfer][0])
+		var label: String=players[i].tag if online.active else Data.GOLFERS[players[i].golfer][0]
+		if (mode==1 and score>best) or (mode==0 and score<best): best=score; names=[label]
+		elif score==best: names.append(label)
 	return (" & ".join(names))+ (" share the honors." if names.size()>1 else " takes the clubhouse!")
 
 func end_replay() -> void:
@@ -1418,6 +1479,7 @@ func end_replay() -> void:
 
 func _process(delta: float) -> void:
 	total_time+=delta
+	if online.active: online.update(delta)
 	if state=="aim" and not help_open: breakfast_flash=maxf(0.0,breakfast_flash-delta)
 	if state=="calibration": calibration_clock=fmod(calibration_clock+delta,CALIBRATION_DURATION)
 	if state=="replay":
@@ -1465,7 +1527,7 @@ func _update_camera(delta: float, instant: bool=false) -> void:
 	if state=="menu":
 		target=course.ground_point(course.center_x(-course.length_m*0.7),-course.length_m*0.7,0)
 		pos=target+Vector3(115+sin(total_time*0.035)*12,95,140)
-	elif overview and state=="aim":
+	elif overview and (state=="aim" or (online.active and state=="flight")):
 		# Rise to show the routing, follow the bends and settle above the last
 		# carry. This is a local camera move, including for online spectators.
 		var span: float = course.length_m + course.tee.z
@@ -1482,6 +1544,10 @@ func _update_camera(delta: float, instant: bool=false) -> void:
 	elif state in ["scorecard","finished"]:
 		target=course.ground_point(course.center_x(-course.length_m*0.5),-course.length_m*0.5,0)
 		pos=target+Vector3(75,course.length_m*0.75,course.length_m*0.6)
+	elif online.active and online.view==2:
+		# Look back toward the incoming ball from just beyond the flag.
+		pos=course.pin+Vector3(9,7,-14)
+		target=course.pin.lerp(ball_pos,minf(0.5,12.0/maxf(1.0,course.pin.distance_to(ball_pos))))
 	elif state=="replay":
 		var index: int=clampi(int((replay_time/replay_duration)*maxi(1,replay_path.size()-1)),1,replay_path.size()-1)
 		var travel: Vector3=(replay_path[index]-replay_path[index-1]).normalized()
@@ -1528,8 +1594,8 @@ func _input(event: InputEvent) -> void:
 				help_open=not help_open; cancel_swing_input(); return
 			if event.keycode==KEY_ESCAPE:
 				help_open=false; cancel_swing_input(); return
-			if event.keycode==KEY_V and state=="aim":
-				overview=not overview; return
+			if event.keycode==KEY_V:
+				online.cycle_view(); return
 			if event.keycode==KEY_TAB: return
 		if not can_control_turn(): return
 	if settings_open and not parsec_setup_open:

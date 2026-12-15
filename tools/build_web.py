@@ -12,11 +12,19 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
+WEB_ASSETS = ("online.js", "online.css", "splash.css", "splash.js")
+SPLASH_ART = ("splash.webp", "splash-portrait.webp")
+LOBBY_PORTRAITS = {
+    f"golfer-{i}.webp": f"game/assets/portraits/golfer-{i}.png"
+    for i, _ in enumerate(json.loads((ROOT / "game/golfer_profiles.json").read_text()))
+}
+LOBBY_FONT = "Lobster-Regular.ttf"
 GENERATED_NAMES = {
     "index.html", "index.js", "index.wasm", "index.pck", "index.png", "index.icon.png",
     "index.apple-touch-icon.png", "index.audio.worklet.js", "index.audio.position.worklet.js",
     "index.service.worker.js", "index.offline.html", "index.manifest.json",
-    "build-info.json", "third-party-notices.txt", ".nojekyll", "online.js", "online.css",
+    "build-info.json", "third-party-notices.txt", ".nojekyll", *SPLASH_ART, *WEB_ASSETS,
+    LOBBY_FONT, *LOBBY_PORTRAITS,
     "feedback-admin.html", "feedback-admin.css", "feedback-admin.js", "feedback-sw.js",
     "feedback.webmanifest", "feedback-icon.svg", "feedback-icon.png",
 }
@@ -51,6 +59,15 @@ def run_godot(binary, stage, *args):
             print(line)
 
 
+def stage_texture(path, size, *, mipmaps=False):
+    # The staged project owns these settings. Native exports use the original art.
+    path.with_suffix(path.suffix + ".import").write_text(
+        '[remap]\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\n'
+        'compress/mode=0\n'
+        f'mipmaps/generate={str(mipmaps).lower()}\nprocess/size_limit={size}\n'
+    )
+
+
 def build(args):
     global ROOT
     if getattr(args, "root", None):
@@ -82,7 +99,11 @@ def build(args):
         project_file = stage / "project.godot"
         import re
         project_file.write_text(re.sub(r'config/version="[^"]*"', 'config/version="0.9.0+' + source_hash[:12] + '"', project_file.read_text()))
-        shutil.copytree(ROOT / "game", stage / "game", ignore=shutil.ignore_patterns("source_blender", "*.blend", "*.blend1", ".DS_Store"))
+        # The HTML launcher displays the splash, so keep the native PNG out of the game pack.
+        shutil.copytree(ROOT / "game", stage / "game", ignore=shutil.ignore_patterns(
+            "source_blender", "*.blend", "*.blend1", ".DS_Store", "splash.png", "splash.png.import"))
+        project_file.write_text("".join(line for line in project_file.read_text().splitlines(keepends=True)
+                                        if not line.startswith("boot_splash/image=")))
         (stage / "web").mkdir()
         # Embed the same ratings that the game loads; the lobby never maintains
         # a second set of character stats or waits for the engine to download.
@@ -90,23 +111,31 @@ def build(args):
         shell = (ROOT / "web/shell.html").read_text()
         shell = shell.replace("<!--GOLFER_PROFILES-->", '<script type="application/json" id="golfer-profiles">' + json.dumps(profiles).replace("<", "\\u003c") + '</script>')
         (stage / "web/shell.html").write_text(shell)
-        # Only staged imports are resized; retained source art and native exports are unchanged.
-        # 512 px is >2x the largest in-game portrait and cuts browser transfer/memory costs.
-        for portrait in (stage / "game/assets/portraits").glob("*.png"):
-            settings = Path(str(portrait) + ".import")
-            settings.write_text('[remap]\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\ncompress/mode=0\nprocess/size_limit=512\n')
+        assets = stage / "game/assets"
+        stage_texture(assets / "landscape/clubhouse.webp", 1440)
+        stage_texture(assets / "mascot.webp", 320, mipmaps=True)
+        for portrait in (assets / "portraits").glob("*.png"):
+            stage_texture(portrait, 512, mipmaps=True)
         run_godot(binary, stage, "--editor", "--import")
         destination = stage / ".godot" / "web-output"
         destination.mkdir()
         # Build in Godot's ignored directory so output cannot enter its own pack.
+        # Keep the published WebP art byte-identical and encode only the lobby portraits.
+        for name in SPLASH_ART:
+            shutil.copy2(ROOT / "web" / name, destination / name)
+        images = []
+        for name, source in LOBBY_PORTRAITS.items():
+            images.extend((str(ROOT / source), str(destination / name), "200"))
+        run_godot(binary, stage, "--script", str(ROOT / "tools/export_splash.gd"), "--", *images)
+        shutil.copy2(assets / "fonts" / LOBBY_FONT, destination / LOBBY_FONT)
         run_godot(binary, stage, "--export-release", "Web", str(destination / "index.html"))
-        required = ("index.html", "index.js", "index.wasm", "index.pck")
+        required = ("index.html", "index.js", "index.wasm", "index.pck", *SPLASH_ART, *LOBBY_PORTRAITS, LOBBY_FONT)
         if not all((destination / name).is_file() and (destination / name).stat().st_size for name in required):
             raise SystemExit("Export is incomplete.")
         if "$GODOT" in (destination / "index.html").read_text():
             raise SystemExit("Unexpanded Godot HTML placeholders remain.")
         (destination / ".nojekyll").touch()
-        for name in ("online.js", "online.css"):
+        for name in WEB_ASSETS:
             shutil.copy2(ROOT / "web" / name, destination / name)
         for name in ("feedback-admin.html", "feedback-admin.css", "feedback-admin.js", "feedback-sw.js", "feedback.webmanifest", "feedback-icon.svg"):
             shutil.copy2(ROOT / "web" / name, destination / name)

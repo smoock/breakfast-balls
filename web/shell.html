@@ -24,7 +24,6 @@
     .brand-name { font-size: 12px; font-weight: 750; letter-spacing: .055em; }
     .brand-caption { display: block; font-size: 10px; color: var(--muted); letter-spacing: .11em; }
     .toolbar { display: flex; align-items: center; gap: 8px; }
-    .pill { border: 1px solid #b8c5ae; border-radius: 99px; padding: 6px 12px; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
     .text-button { border: 1px solid #b8c5ae; border-radius: 7px; background: transparent; color: var(--green); padding: 7px 12px; font-size: 12px; font-weight: 650; white-space: nowrap; }
     .text-button:hover { background: #e9e8d2; }
     main { flex: 1; display: grid; place-items: center; padding: 0 32px; }
@@ -32,42 +31,16 @@
     #canvas { position: absolute; display: block; width: 100%; height: 100%; touch-action: none; visibility: hidden; }
     #canvas:focus { outline: none; }
     #canvas:focus-visible { outline: 3px solid var(--gold); outline-offset: -3px; }
-    .landing { min-height: 630px; display: grid; grid-template-columns: 1fr 1fr; }
-    .intro { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 60px 60px 48px; color: var(--cream); position: relative; z-index: 1; }
-    .intro .eyebrow { color: var(--gold); }
-    h1 { font: 700 clamp(55px, 6.8vw, 92px)/.91 Georgia, "Times New Roman", serif; letter-spacing: -.055em; margin: 26px 0 22px; }
-    .tagline { font-size: 16px; color: #f2efd9; margin: 0; }
-    .description { max-width: 340px; font-size: 14px; color: #b9cfbb; margin: 18px 0 30px; }
     .primary { display: inline-flex; align-items: center; justify-content: space-between; gap: 40px; min-width: 246px; min-height: 54px; border: 0; border-radius: 8px; padding: 14px 20px; background: var(--gold); color: #143e31; font-weight: 800; font-size: 14px; box-shadow: 0 4px 0 #102e2633; }
     .primary:hover { background: #f7d68a; }
     .primary:disabled { opacity: .65; }
     .primary .arrow { font-size: 21px; font-weight: 400; line-height: 1; }
-    .under-button { margin: 14px 0 0; color: #bdcfc0; font-size: 11px; }
-    .under-button strong { color: #edf0d9; font-weight: 500; }
-    .illustration { position: relative; min-width: 0; background: #c8d9b2; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
-    .illustration::after { content: ""; position: absolute; inset: 65% 0 0; background: linear-gradient(transparent, #dce3bcd9 75%, #dce3bc); pointer-events: none; }
-    .course-art { position: absolute; width: 100%; height: 100%; inset: 0; }
-    .course-label { position: absolute; top: 34px; left: 34px; right: 34px; display: flex; justify-content: space-between; align-items: start; border-top: 1px solid #244d3840; padding-top: 13px; z-index: 1; }
-    .course-label .number { font: 36px/1 Georgia, serif; letter-spacing: -.045em; }
-    .course-label .number small { font: 10px/1.6 system-ui, sans-serif; letter-spacing: .05em; display: block; text-align: right; margin-top: 3px; }
-    .art-caption { position: relative; z-index: 1; margin: 0 34px 32px; display: flex; justify-content: space-between; align-items: end; gap: 18px; }
-    .art-caption p { margin: 3px 0 0; max-width: 210px; font: 25px/1.15 Georgia, serif; letter-spacing: -.025em; }
-    .stamp { width: 81px; height: 81px; flex-shrink: 0; border: 1px solid #244d3860; border-radius: 50%; display: grid; align-content: center; text-align: center; font: italic 18px/1.1 Georgia, serif; transform: rotate(-12deg); }
-    .stamp span { font: 8px/1.8 system-ui, sans-serif; text-transform: uppercase; letter-spacing: .08em; }
-    .loading { width: 100%; max-width: 320px; }
-    .loading p { margin: 0 0 9px; color: var(--cream); font-size: 14px; font-weight: 600; }
     progress { display: block; border: 0; border-radius: 6px; overflow: hidden; width: 100%; height: 6px; accent-color: var(--gold); background: #426354; }
     progress::-webkit-progress-bar { background: #426354; border-radius: 6px; }
     progress::-webkit-progress-value { background: var(--gold); border-radius: 6px; }
     progress::-moz-progress-bar { background: var(--gold); }
-    .load-detail { min-height: 22px; display: block; margin-top: 9px; color: #c0d2c1; font-size: 11px; }
-    .error { max-width: 360px; margin-bottom: 15px; color: #fff1d8; font-size: 13px; }
-    .error strong { display: block; margin-bottom: 5px; color: var(--gold); font-size: 16px; }
-    .error p { margin: 0; }
     .footer { width: min(1280px, calc(100% - 64px)); margin: 20px auto 22px; display: flex; justify-content: space-between; align-items: start; gap: 22px; color: var(--muted); font-size: 11px; }
     .footer p { margin: 0; }
-    .footer a { color: inherit; text-underline-offset: 3px; }
-    .footer .save-note { max-width: 430px; text-align: right; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
     .noscript { padding: 15px 20px; background: var(--gold); color: var(--green); text-align: center; }
     dialog { width: min(560px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 14px; padding: 30px; background: var(--paper); color: var(--green); box-shadow: 0 20px 90px #102e2640; }
@@ -91,10 +64,17 @@
     html[data-game-state="playing"] .stage { width: min(1280px, calc((100svh - 110px) * 1.6), calc(100vw - 32px)); aspect-ratio: 1.6; border-radius: 5px; box-shadow: none; }
     html[data-game-state="playing"] #canvas { visibility: visible; }
     html[data-game-state="playing"] .footer { margin: 12px auto 16px; color: #adc4b5; }
-    html[data-game-state="playing"] .footer .save-note, html[data-game-state="playing"] .pill { display: none; }
-    @media (min-width: 1600px) { .landing { min-height: 710px; } }
-    @media (max-width: 950px) { .intro { padding: 45px 32px; } .landing { min-height: 540px; } .art-caption, .course-label { margin-left: 24px; margin-right: 24px; } .course-label { left: 0; right: 0; } .art-caption p { font-size: 22px; } .stamp { width: 64px; height: 64px; font-size: 15px; } }
-    @media (max-width: 680px) { .topbar { min-height: 70px; width: calc(100% - 32px); gap: 8px; } .brand { gap: 9px; } .brand-name { font-size: 10px; } .brand-caption { font-size: 8px; } .brand-mark { width: 33px; height: 33px; } .pill { display: none; } main { padding: 0 16px; } .landing { grid-template-columns: 1fr; min-height: 0; } .intro { padding: 36px 28px 38px; } h1 { font-size: 66px; margin-top: 22px; } .description { margin-bottom: 25px; } .illustration { min-height: 240px; } .course-art { height: 420px; top: -88px; } .course-label { top: 19px; } .art-caption { margin-bottom: 20px; } .art-caption p { font-size: 22px; } .footer { width: calc(100% - 32px); flex-direction: column; gap: 12px; } .footer .save-note { text-align: left; } .text-button { font-size: 11px; padding: 7px 9px; } .toolbar { gap: 6px; } html[data-game-state="playing"] .brand-caption { display: none; } html[data-game-state="playing"] .brand-name { display: none; } html[data-game-state="playing"] .stage { width: min(1280px, calc((100svh - 112px) * 1.6), calc(100vw - 32px)); } html[data-game-state="playing"] .footer { margin-top: 10px; } .control-list > div { grid-template-columns: 115px 1fr; gap: 10px; } dialog { padding: 24px; } }
+    @media (max-width: 680px) {
+      .topbar, .footer { width: calc(100% - 32px); gap: 8px; }
+      .brand-caption, .brand-name { display: none; }
+      .brand-mark { width: 33px; height: 33px; }
+      .text-button { font-size: 11px; padding: 7px 9px; }
+      .toolbar { gap: 6px; }
+      html[data-game-state="playing"] .stage { width: min(1280px, calc((100svh - 112px) * 1.6), calc(100vw - 32px)); }
+      html[data-game-state="playing"] .footer { margin-top: 10px; }
+      .control-list > div { grid-template-columns: 115px 1fr; gap: 10px; }
+      dialog { padding: 24px; }
+    }
     .touch-help { display: none; }
     html[data-phone-layout="true"] .touch-help { display: block; }
     html[data-phone-layout="true"] .desktop-help { display: none; }
@@ -107,7 +87,7 @@
       --play-width: 100vw;
       --play-height: 100dvh;
     }
-    html[data-phone-layout="true"] .app { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
+    html[data-phone-layout="true"][data-game-state="playing"] .app { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
     html[data-phone-layout="true"] .text-button { min-height: 44px; }
     /* Godot positions its keyboard proxy in viewport coordinates. Inside our
        positioned stage it must cover the canvas without scrolling the stage. */
@@ -117,7 +97,7 @@
       height: 100% !important;
       font-size: 16px;
     }
-    html[data-phone-layout="true"] .primary, html[data-phone-layout="true"] .online-launch { min-width: min(246px, 100%); }
+    html[data-phone-layout="true"] .primary { min-width: min(246px, 100%); }
     html[data-phone-layout="true"] dialog { width: min(560px, calc(100% - var(--safe-left) - var(--safe-right) - 24px)); max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 20px); overflow: auto; overscroll-behavior: contain; }
     html[data-phone-layout="true"] .touch-help .control-list > div { grid-template-columns: 80px 1fr; }
     /* Size the hidden backing store for the first frame before the landing page goes away. */
@@ -141,22 +121,19 @@
       html[data-phone-preview="true"] { --play-width: 390px; --play-height: min(100dvh, 844px); }
       html[data-phone-preview="true"] dialog { max-width: calc(var(--play-width) - 20px); }
       html[data-phone-preview="true"] body { background: #102e26; }
-      html[data-phone-preview="true"] .app { width: var(--play-width); min-height: 0; max-height: var(--play-height); overflow: auto; margin: max(0px, calc((100dvh - 844px) / 2)) auto 0; background: var(--cream); }
-      html[data-phone-preview="true"] .topbar { width: calc(100% - 24px); min-height: 60px; }
-      html[data-phone-preview="true"] .pill, html[data-phone-preview="true"] #fullscreen { display: none; }
-      html[data-phone-preview="true"] main { padding: 0 12px; }
-      html[data-phone-preview="true"] .landing { grid-template-columns: 1fr; min-height: 0; }
-      html[data-phone-preview="true"] .intro { padding: 30px 24px; }
-      html[data-phone-preview="true"] h1 { font-size: 62px; margin: 20px 0; }
-      html[data-phone-preview="true"] .illustration { min-height: 210px; }
-      html[data-phone-preview="true"] .footer { width: calc(100% - 32px); flex-direction: column; gap: 8px; }
-      html[data-phone-preview="true"] .footer .save-note { text-align: left; }
-      html[data-phone-preview="true"][data-game-state="playing"] .app { overflow: hidden; background: #102e26; }
+      html[data-phone-preview="true"] #fullscreen { display: none; }
+      html[data-phone-preview="true"][data-game-state="playing"] .app {
+        width: var(--play-width);
+        margin: max(0px, calc((100dvh - 844px) / 2)) auto 0;
+        background: #102e26;
+      }
     }
     @media (prefers-reduced-motion: no-preference) { button { transition: background-color .15s; } }
   </style>
   $GODOT_HEAD_INCLUDE
   <link rel="stylesheet" href="online.css">
+  <link rel="stylesheet" href="splash.css">
+  <script defer src="splash.js"></script>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23173e32'/%3E%3Ctext x='31' y='41' fill='%23f7f1dd' text-anchor='middle' font-family='Georgia,serif' font-weight='bold' font-size='26' letter-spacing='-3'%3EBB.%3C/text%3E%3C/svg%3E">
 </head>
 <body>
@@ -168,64 +145,113 @@
         <div><span class="brand-name">THE EARLY BIRD GOLF CLUB</span><span class="brand-caption">GOOD MORNINGS START HERE.</span></div>
       </div>
       <nav class="toolbar" aria-label="Game tools">
-        <span class="pill">Browser edition</span>
         <button class="text-button" id="resume" hidden>Back to game</button>
-        <button class="text-button" id="controls" aria-haspopup="dialog" hidden>Controls</button>
-        <button class="text-button" id="fullscreen" hidden>Full screen ↗</button>
+        <button class="text-button" id="controls" aria-haspopup="dialog" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="1" y="5" width="22" height="14" rx="3"/>
+            <path d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M8 15.5h8"/>
+          </svg>
+          Controls
+        </button>
+        <button class="text-button" id="fullscreen" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/></svg>
+          <span>Full screen</span>
+        </button>
+        <button class="text-button" id="motion" aria-label="Pause animation" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="pause" stroke-width="4" d="M8 6v12m8-12v12"/>
+            <path class="resume" fill="currentColor" d="M6 4l13 8-13 8Z"/>
+          </svg>
+        </button>
       </nav>
     </header>
     <aside id="online-bar" class="online-bar" aria-label="Online round" hidden>
       <button id="online-room-details" class="text-button">Room <strong id="online-bar-code"></strong></button>
       <span id="online-bar-status" role="status" aria-live="polite">Connecting…</span>
+      <button id="online-cover" class="text-button" hidden>Cover turn</button>
+      <button id="online-reclaim" class="text-button" hidden>Take back my turn</button>
       <button id="online-recover" class="text-button" hidden>Recover interrupted shot</button>
-      <button id="online-bar-invite" class="text-button">Copy invite</button>
+      <button id="online-rematch" class="text-button" hidden>Rematch ↗</button>
+      <button id="online-check" class="text-button" hidden>Check for rematch</button>
+      <div id="online-reactions" role="group" aria-label="Send a reaction" hidden>
+        <button type="button" data-reaction="0">Nice shot!</button>
+        <button type="button" data-reaction="1">Get in!</button>
+        <button type="button" data-reaction="2">Fore!</button>
+        <button type="button" data-reaction="3">Breakfast Ball?</button>
+      </div>
       <button id="online-leave" class="text-button">Leave room</button>
     </aside>
     <main>
       <section class="stage" id="stage" aria-label="Breakfast Balls game">
         <canvas id="canvas" width="1280" height="800" tabindex="0" aria-label="Breakfast Balls golf game" aria-describedby="canvas-instructions">Your browser needs canvas support to play Breakfast Balls.</canvas>
+        <div id="online-cheers" role="status" aria-live="polite" aria-atomic="true"></div>
         <span class="sr-only" id="canvas-instructions">Use the arrow keys to aim, Q and E to change clubs, and hold Space then release to swing. Tab opens the scorecard. Escape pauses. Shift plus Tab leaves the game and moves to the page controls.</span>
         <div class="landing" id="landing">
+          <h1 class="sr-only">Breakfast Balls</h1>
+          <div class="panorama" aria-hidden="true">
+            <picture>
+              <source media="(max-aspect-ratio: 4/5)" srcset="splash-portrait.webp">
+              <img id="splash-art" src="splash.webp" width="1672" height="941" alt="" fetchpriority="high" draggable="false">
+            </picture>
+            <svg class="sparkles" fill="#fffde1">
+              <defs>
+                <path id="star" d="M0 -20 Q2 -2 16 0 Q2 2 0 20 Q-2 2 -16 0 Q-2 -2 0 -20"/>
+                <radialGradient id="glow">
+                  <stop stop-color="#fffde1" stop-opacity=".9"/>
+                  <stop offset="1" stop-color="#ffb300" stop-opacity="0"/>
+                </radialGradient>
+              </defs>
+              <svg class="landscape" viewBox="0 0 1080 608">
+                <circle class="sunrise" cx="512" cy="382" r="104" fill="url(#glow)"/>
+                <path class="swoosh" pathLength="100" d="M403 421 C491 442 280 432 367 479 C416 506 579 493 684 418"/>
+                <g transform="translate(566 294)"><use href="#star" class="glint"/></g>
+                <g transform="translate(1012 205)"><use href="#star" class="glint"/></g>
+                <g transform="translate(742 56)"><use href="#star" class="glint"/></g>
+                <g transform="translate(151 122)"><use href="#star" class="glint"/></g>
+                <g transform="translate(436 179)"><use href="#star" class="glint"/></g>
+                <g transform="translate(305 344)"><use href="#star" class="glint"/></g>
+              </svg>
+              <svg class="portrait" viewBox="0 0 941 1672">
+                <circle class="sunrise" cx="236" cy="961" r="160" fill="url(#glow)"/>
+                <path class="swoosh" pathLength="100" d="M117 1043 C257 1066 -67 1060 101 1139 C205 1187 385 1117 422 1034"/>
+                <g transform="translate(319 899)"><use href="#star" class="glint"/></g>
+                <g transform="translate(844 790)"><use href="#star" class="glint"/></g>
+                <g transform="translate(503 617)"><use href="#star" class="glint"/></g>
+                <g transform="translate(214 162)"><use href="#star" class="glint"/></g>
+                <g transform="translate(692 287)"><use href="#star" class="glint"/></g>
+                <g transform="translate(394 516)"><use href="#star" class="glint"/></g>
+              </svg>
+            </svg>
+          </div>
           <div class="intro">
-            <div class="eyebrow">Your morning tee time awaits</div>
-            <h1>Breakfast<br>Balls.</h1>
-            <p class="tagline">Good swings. Bad puns. Great mornings.</p>
-            <p class="description">Meet your foursome at Magnolia Pines. Eighteen holes, a little friendly competition, and a fresh start off the first tee.</p>
             <div class="error" id="error" role="alert" hidden><strong id="error-title">A little delay at the first tee.</strong><p id="error-message"></p></div>
-            <button class="primary" id="play" disabled><span id="play-label">Play in browser</span><span class="arrow" aria-hidden="true">→</span></button>
-            <button class="online-launch" id="play-online" aria-haspopup="dialog">Play online with friends <span aria-hidden="true">↗</span></button>
+            <button class="tee-button" id="play" disabled>
+              <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+                <path d="M13 3a1.5 1.5 0 0 1 3 0v1l12 4q2 1 0 2l-12 4v9h-3Z"/>
+                <path d="M11 18C-3 20 -1 30 14 30S36 21 18 18v3c9 2 5 6-4 6S1 23 11 21Z"/>
+              </svg>
+              <span id="play-label">Play local<span class="sr-only"> · Play in browser</span></span>
+              <small>1–4 players</small>
+            </button>
+            <button class="tee-button" id="play-online" aria-haspopup="dialog">
+              <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true">
+                <circle cx="16" cy="16" r="13"/><ellipse cx="16" cy="16" rx="6" ry="13"/><path d="M3 16h26M6 8q10 5 20 0M6 24q10-5 20 0"/>
+              </svg>
+              <span>Play online<span class="sr-only"> with friends</span></span>
+              <small>2–4 players</small>
+            </button>
             <div class="loading" id="loading" hidden>
               <p id="load-label">Opening the clubhouse…</p>
               <progress id="progress" aria-label="Loading Breakfast Balls"></progress>
               <span class="load-detail" id="load-detail">The first visit takes a moment.</span>
             </div>
-            <p class="under-button" id="launch-note"><strong>1–4 locally · 2–4 online</strong><br>Touch, keyboard, mouse or trackpad. No account needed.</p>
           </div>
-          <div class="illustration" aria-hidden="true">
-            <div class="course-label"><div class="eyebrow">Magnolia Pines<br><span style="font-weight:400;letter-spacing:.06em">A little slice of the good life.</span></div><div class="number">18<small>HOLES / PAR 72</small></div></div>
-            <svg class="course-art" viewBox="0 0 620 680" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
-              <defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#dce4c6"/><stop offset="1" stop-color="#aec99a"/></linearGradient><linearGradient id="fairway" x2="0" y2="1"><stop stop-color="#9ab879"/><stop offset="1" stop-color="#74925b"/></linearGradient><pattern id="grass" width="38" height="38" patternUnits="userSpaceOnUse" patternTransform="rotate(20)"><path d="M0 0v38" stroke="#f4f1c3" stroke-opacity=".065" stroke-width="18"/></pattern></defs>
-              <path fill="url(#sky)" d="M0 0h620v680H0z"/><circle cx="442" cy="177" r="64" fill="#f4e6a6"/>
-              <path d="M-30 331Q90 236 246 289T660 270V680H-30" fill="#9ab398"/><path d="M-30 381Q176 266 355 344T660 323V680H-30" fill="#77977a"/>
-              <g fill="#4f7660"><path d="m44 325 29-148 28 148-17-8 22 45H41l23-46z"/><path d="m101 331 20-114 25 114-15-9 22 45h-66l25-46z"/><path d="m505 329 27-157 31 157-18-8 24 54h-76l27-54z"/><path d="m562 338 27-124 26 124-18-7 20 42h-63l26-42z"/></g>
-              <path d="M-45 680V433Q71 349 279 382T658 383V680" fill="url(#fairway)"/>
-              <path d="M-25 621Q137 497 279 471T426 377Q476 374 492 400Q481 470 377 530T278 710" fill="#b2c989"/>
-              <path d="M-25 621Q137 497 279 471T426 377Q476 374 492 400Q481 470 377 530T278 710" fill="url(#grass)"/>
-              <path d="M376 490c-71-18-19-62 22-57 31 4 47 10 55 32 10 29-35 36-77 25" fill="#dbd6a4"/><path d="M384 483c-55-14-17-43 17-38 25 3 37 8 42 23 7 17-25 25-59 15" fill="#f5edc9"/>
-              <ellipse cx="267" cy="466" rx="141" ry="58" fill="#577648" opacity=".35"/><ellipse cx="258" cy="453" rx="141" ry="58" fill="#cbdc8e"/><ellipse cx="258" cy="452" rx="134" ry="51" fill="url(#grass)"/>
-              <ellipse cx="300" cy="451" rx="11" ry="4" fill="#34553f"/><path d="m302 446 57 12" stroke="#647b4c" stroke-width="3" opacity=".5"/><path d="M300 451V259" stroke="#fdf6d8" stroke-width="4"/><path d="M302 258v68l85-34z" fill="#b95840"/><path d="m302 258 85 34-53-4z" fill="#d5744f"/>
-              <path d="M-20 672q75-141 168-101t54 109M504 683q-20-113 72-139t70 74" fill="#42694e"/>
-              <g fill="#e2b49f"><circle cx="92" cy="586" r="7"/><circle cx="110" cy="577" r="6"/><circle cx="125" cy="587" r="8"/><circle cx="144" cy="595" r="6"/><circle cx="563" cy="573" r="7"/><circle cx="579" cy="565" r="5"/><circle cx="592" cy="571" r="6"/></g>
-              <ellipse cx="214" cy="531" rx="21" ry="7" fill="#476c43" opacity=".3"/><circle cx="207" cy="515" r="17" fill="#fffbea"/><path d="m203 506 4 1m-11 5 3 1m13 0 3 1m-12 6 3 1m-10 3 3 1m13-2 3 1" stroke="#d8dbc1" stroke-width="2.4" stroke-linecap="round"/>
-            </svg>
-            <div class="art-caption"><div><span class="eyebrow">The house rule</span><p>Everyone deserves<br>a breakfast ball.</p></div><div class="stamp"><span>Served daily</span>Fresh<br>fairways<span>Early Bird G.C.</span></div></div>
-          </div>
+          <p id="launch-note">Touch, keyboard, mouse or trackpad</p>
         </div>
       </section>
     </main>
     <footer class="footer">
-      <p id="footer-hint">Magnolia Pines · The Early Bird Golf Club</p>
-      <p class="save-note">Club records are shared across all players. Swing guidance is saved in this browser. Online rooms reconnect in the same tab; local rounds are not saved. <a href="third-party-notices.txt" target="_blank" rel="noopener">Credits</a></p>
+      <p id="footer-hint"></p>
     </footer>
   </div>
   <dialog id="help" aria-labelledby="help-title">
@@ -255,29 +281,36 @@
     <p class="dialog-note">Dots show estimated carry or putt break with clean contact. Leave room for trees, bounce and rollout. In practice, finish inside the ring to earn a medal and build a streak.</p>
     <p class="dialog-note"><kbd>Shift</kbd> + <kbd>Tab</kbd> moves from the game to these page controls. Full screen is optional. Click inside the game to enable sound; adjust it in the game's Settings.</p>
     </div>
+    <p class="dialog-note">Club records are shared across players. Swing guidance is saved in this browser. Resume an online seat from Play online. <a href="third-party-notices.txt" target="_blank" rel="noopener">Credits</a></p>
   </dialog>
   <dialog id="online-dialog" aria-labelledby="online-title">
     <div class="dialog-head"><div><div class="eyebrow">A foursome, wherever you are</div><h2 id="online-title">Meet on the first tee.</h2></div><button id="online-close" class="text-button close-button" aria-label="Close online room">Close</button></div>
     <p id="online-message" class="online-message" role="status" aria-live="polite"></p>
     <div id="online-setup">
-      <p class="lead">Create a private room and send the invite to your friends. Everyone plays their own shots and watches the round together.</p>
+      <p class="lead" id="online-intro">Create a private room or enter a friend's room code. Everyone plays their own shots and watches the round together.</p>
       <button id="online-resume-room" class="text-button" hidden>Resume your room</button>
-      <button id="online-reset" class="text-button" hidden>Return to clubhouse</button>
+      <button id="online-reset" class="text-button" hidden>Forget saved seat</button>
       <form id="online-form">
-        <div class="online-fields">
-          <label>Your name <input id="online-name" name="name" maxlength="5" pattern="[A-Za-z]{1,5}" value="BIRDY" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="online-name-help"><span id="online-name-help">1–5 letters, shown on the scorecard.</span></label>
-          <label>Your golfer <select id="online-golfer" name="golfer"><option value="0">Ernie Eggs</option><option value="1">Thotty Scheffler</option><option value="2">Rory Whacklroy</option><option value="3">Ballin Morikowa</option><option value="4">Jon Rahmlette</option><option value="5">Bready Couples</option><option value="6">Justin Thyme</option><option value="7">Bubba Waffles</option></select></label>
+        <div class="online-player">
+          <div class="online-fields">
+            <label>Your name <input id="online-name" name="name" maxlength="5" pattern="[A-Za-z]{1,5}" value="BIRDY" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="online-name-help"></label>
+            <label>Your golfer <select id="online-golfer" name="golfer"><option value="0">Ernie Eggs</option><option value="1">Thotty Scheffler</option><option value="2">Rory Whacklroy</option><option value="3">Ballin Morikowa</option><option value="4">Jon Rahmlette</option><option value="5">Bready Couples</option><option value="6">Justin Thyme</option><option value="7">Bubba Waffles</option></select></label>
+            <span id="online-name-help">1–5 letters, shown on the scorecard.</span>
+          </div>
+          <section id="online-golfer-stats" aria-label="Selected golfer abilities" aria-live="polite"></section>
+          <label class="online-remember"><input type="checkbox" id="online-remember" checked> Remember my seat on this browser for 24 hours</label>
         </div>
-        <section id="online-golfer-stats" aria-label="Selected golfer abilities" aria-live="polite"></section>
-        <fieldset id="online-course-options"><legend>Create a room</legend><div class="online-fields">
-          <label>Game <select id="online-mode"><option value="0">Stroke play</option><option value="1">Skins</option><option value="2">Pin Challenge</option></select></label>
-          <label>Round <select id="online-holes"><option value="3">3 holes</option><option value="9">9 holes</option><option value="18">18 holes</option></select></label>
-          <label>Tees <select id="online-tees"><option value="0">Championship tees</option><option value="1">Club tees</option></select></label>
-          <label id="online-nine-label" hidden>Nine <select id="online-nine"><option value="0">Front nine</option><option value="1">Back nine</option></select></label>
-        </div><button class="primary online-primary" id="online-create" type="submit">Create private room <span aria-hidden="true">→</span></button></fieldset>
-        <fieldset><legend>Have an invite?</legend><div class="online-join-row"><label class="sr-only" for="online-code">Six-character room code</label><input id="online-code" name="code" maxlength="6" placeholder="ROOM CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Six-character room code"><button id="online-join" class="text-button" type="button">Join room</button></div></fieldset>
+        <div class="online-round">
+          <fieldset id="online-course-options"><legend>Create a room</legend><div class="online-fields">
+            <label>Game <select id="online-mode"><option value="0">Stroke play</option><option value="1">Skins</option><option value="2">Pin Challenge</option></select></label>
+            <label>Round <select id="online-holes"><option value="3">3 holes</option><option value="9">9 holes</option><option value="18">18 holes</option></select></label>
+            <label>Tees <select id="online-tees"><option value="0">Championship tees</option><option value="1">Club tees</option></select></label>
+            <label id="online-nine-label" hidden>Nine <select id="online-nine"><option value="0">Front nine</option><option value="1">Back nine</option></select></label>
+          </div><button class="primary online-primary" id="online-create" type="submit">Create private room <span aria-hidden="true">→</span></button></fieldset>
+          <fieldset><legend id="online-code-label">Have an invite?</legend><div class="online-join-row"><label class="sr-only" for="online-code">Six-character room code</label><input id="online-code" name="code" maxlength="6" placeholder="ROOM CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Six-character room code"><button id="online-join" class="text-button" type="button">Join room</button></div></fieldset>
+          <p class="dialog-note">2–4 golfers per room. Refresh this tab to reconnect. On shared computers, turn off Remember my seat.</p>
+        </div>
       </form>
-      <p class="dialog-note">Private rooms hold 2–4 golfers. Keep this tab open during your shot. Refreshing this tab reconnects to your seat.</p>
     </div>
     <div id="online-lobby" hidden>
       <div class="online-invite-card"><div><span class="eyebrow">Your private room</span><strong id="online-room-code"></strong></div><button id="online-copy" class="text-button">Copy invite link</button></div>
@@ -288,6 +321,7 @@
       <button id="online-room-recover" class="text-button" hidden>Recover interrupted shot</button>
       <button id="online-return" class="text-button" hidden>Back to the round</button>
       <button id="online-lobby-leave" class="text-button">Leave room</button>
+      <button id="online-forget" class="text-button" hidden>Leave and forget my seat</button>
     </div>
     <div id="online-recovery-note" class="dialog-note" hidden>The golfer whose shot was interrupted can reconnect. After a minute, anyone can restore the position before that shot using the recovery button.</div>
   </dialog>
@@ -327,9 +361,10 @@
         const controls = usePhoneLayout() ? touch : keyboard;
         byId('canvas-instructions').textContent = (online ? 'On your turn, ' + controls : controls[0].toUpperCase() + controls.slice(1))
           + (online ? ' The scorecard appears when all golfers finish a hole.' : usePhoneLayout() ? '' : ' Tab opens the scorecard. Escape pauses.')
-          + ' Shift plus Tab leaves the game and moves to the page controls.';
+          + (usePhoneLayout() ? (online ? ' Tap Room for reactions and group controls.' : '')
+             : ' Shift plus Tab leaves the game and moves to the page controls.');
         if (state === 'playing') byId('footer-hint').textContent = online
-          ? 'Play your own shots · Keep this tab open during your shot · Shift + Tab for page controls'
+          ? 'V changes view · Enter continues · B takes a Breakfast Ball when offered · Shift + Tab for room controls'
           : 'Click the game to play · H for help · Esc to pause · Shift + Tab for page controls';
       }
 
@@ -458,7 +493,18 @@
         canvas.focus({ preventScroll: true });
       }
 
-      window.BreakfastLaunch = Object.freeze({ start, updateControls, get state() { return state; }, get phoneLayout() { return usePhoneLayout(); } });
+      const inputStyleKey = 'breakfast-balls-input-style-v1';
+      window.BreakfastLaunch = Object.freeze({
+        start, updateControls,
+        get state() { return state; },
+        get phoneLayout() { return usePhoneLayout(); },
+        get inputStyle() {
+          try { return localStorage.getItem(inputStyleKey); } catch { return null; }
+        },
+        saveInputStyle(style) {
+          try { localStorage.setItem(inputStyleKey, String(style)); } catch { /* Godot also saves preferences. */ }
+        },
+      });
       play.addEventListener('click', start);
       byId('resume').addEventListener('click', () => canvas.focus({ preventScroll: true }));
       byId('controls').addEventListener('click', () => help.showModal());
@@ -474,7 +520,7 @@
         }
       });
       document.addEventListener('fullscreenchange', () => {
-        byId('fullscreen').textContent = document.fullscreenElement ? 'Exit full screen ↙' : 'Full screen ↗';
+        byId('fullscreen').querySelector('span').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen';
       });
       canvas.addEventListener('pointerdown', () => canvas.focus({ preventScroll: true }));
       canvas.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -490,7 +536,7 @@
         if (event.key === 'Tab' && event.shiftKey) {
           event.preventDefault();
           event.stopImmediatePropagation();
-          byId('controls').focus({ preventScroll: true });
+          byId(byId('online-bar').hidden ? 'controls' : 'online-room-details').focus({ preventScroll: true });
         } else if (['Tab', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
           event.preventDefault();
         }

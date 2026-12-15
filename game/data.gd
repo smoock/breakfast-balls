@@ -1,5 +1,8 @@
 extends RefCounted
 
+# A seat keeps its color even if friends picked the same golfer.
+const SEAT_COLORS=[Color("ffc76b"),Color("84cbff"),Color("ff9c91"),Color("c7b2ff")]
+
 # Shared carry scale, flight time, landing retention and animation amplitude.
 const SHOT_STYLES = [
 	{"name":"Full", "range":1.0, "hang":0.0, "landing":0.18, "swing":1.0},
@@ -28,6 +31,7 @@ const CLUBS = [
 	["Gap Wedge", "GW", 120.0, 47.0, true], ["Sand Wedge", "SW", 105.0, 51.0, true],
 	["Lob Wedge", "LW", 85.0, 57.0, true], ["Putter", "PT", 35.0, 0.0, true]
 ]
+const BENGAL := 8 # Secret golfer, after the eight starting picks.
 const GOLFERS = [
 	["Ernie Eggs", "Fairway DJ", "#e6b95c"],
 	["Thotty Scheffler", "Certified pin seeker", "#e8998d"],
@@ -36,10 +40,11 @@ const GOLFERS = [
 	["Jon Rahmlette", "Scrambling specialist", "#c7a2d5"],
 	["Bready Couples", "Smooth like butter", "#e3c9a0"],
 	["Justin Thyme", "Never late to the tee", "#87c6b7"],
-	["Bubba Waffles", "Extra syrup. Extra draw.", "#e1a376"]
+	["Bubba Waffles", "Extra syrup. Extra draw.", "#e1a376"],
+	["Bengal Benedict", "Stripes it on Sundays", "#ce2332"]
 ]
 # One shared source for native gameplay, the clubhouse and the online selector.
-# Ratings are 1–10, higher is better; every golfer spends the same 30 points.
+# The eight starters each have 30 points. The secret golfer has all five ratings maxed.
 static var GOLFER_PROFILES: Array = JSON.parse_string(FileAccess.get_file_as_string("res://game/golfer_profiles.json"))
 const STAT_NAMES = ["Power", "Accuracy", "Touch", "Putting", "Composure"]
 const STAT_HINTS = ["Full-shot carry", "Full-swing forgiveness", "Chip & pitch forgiveness", "Putt forgiveness", "Steadier pressure timing"]

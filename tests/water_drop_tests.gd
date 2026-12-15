@@ -24,6 +24,8 @@ func run() -> void:
 	game.records_enabled = false
 	root.add_child(game)
 	game.set_physics_process(false)
+	# Keep the synthetic hazards on the same terrain instead of shuffling the opening hole.
+	game.round_length = 18
 	for scenario in ["rolling pond", "airborne pond", "rolling creek"]:
 		var airborne: bool = scenario == "airborne pond"
 		game.player_count = 1

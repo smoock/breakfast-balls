@@ -11,6 +11,7 @@
 .env
 .env.*
 /test-results/
+/generated_images/
 __pycache__/
 /.feedback-local/
 /.feedback-workspaces/

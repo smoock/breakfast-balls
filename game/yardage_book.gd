@@ -2,8 +2,8 @@ extends RefCounted
 ## A printed hole plan with a live shot overlay. The art is rendered once per view.
 const Terrain = preload("res://game/yardage_terrain.gd")
 const INK := Color("#23463b")
-const PAPER := Color("#eeeada")
-const FOIL := Color("#e8c483")
+const PAPER := Color("#fff9e5")
+const FOIL := Color("#ffce2c")
 const AIM := Color("#a84022")
 const PLOT_ORIGIN := Vector2(5, 52)
 const PLOT_SIZE := Vector2(224, 265)
@@ -141,8 +141,8 @@ func paint(hud: Control, game: Node, at: Vector2, can_enlarge := false, enlarged
 	var card := Rect2(at, CARD_SIZE)
 	var plot := Rect2(at + PLOT_ORIGIN, PLOT_SIZE)
 	hud.panel(Rect2(card.position+Vector2(1,3), card.size), Color(0.03,0.10,0.075,0.32), 11)
-	hud.panel(card, Color("#183d32"), 11, Color("#567260"))
-	hud.text(at+Vector2(14,26), "Yardage book", 20, PAPER, hud.serif)
+	hud.panel(card, Color("#032f26"), 18, Color("#d5ad57"))
+	hud.text(at+Vector2(14,26), "Yardage book", 23, PAPER, hud.display_font)
 	if can_enlarge:
 		var icon := at + Vector2(171, 17)
 		hud.draw_line(icon+Vector2(-4,4),icon+Vector2(4,-4),FOIL,1.3,true)
@@ -184,7 +184,7 @@ func paint(hud: Control, game: Node, at: Vector2, can_enlarge := false, enlarged
 		hud.center(Rect2(plot.position.x, plot.end.y+20, plot.size.x, 15), hint, 11, FOIL)
 		return
 	var key := Vector2(at.x+19, plot.end.y+20)
-	_ball(hud, key, 4.7)
+	_ball(hud, key, 4.7, game.Data.SEAT_COLORS[game.player_index] if game.online.active else Color("#fffdf1"))
 	hud.text(key+Vector2(10,4),"Ball",12,PAPER)
 	_target(hud, key+Vector2(67,0), FOIL, 4.7)
 	hud.text(key+Vector2(78,4),"Aim",12,PAPER)
@@ -207,7 +207,12 @@ func paint_thumbnail(hud: Control, game: Node, bounds: Rect2) -> void:
 		if edges.has_point(target): hud.draw_arc(target,2.5,0,TAU,12,AIM,1.3,true)
 	hud.draw_line(pin,pin-Vector2(0,5),INK,1.5,true)
 	hud.draw_circle(pin-Vector2(-1.5,5),2,AIM,true,-1,true)
-	_ball(hud,ball,2)
+	if game.online.active:
+		for i in range(game.players.size()):
+			if not game.has_parked_ball(i): continue
+			var p := project(game.players[i].pos,plot)
+			if edges.has_point(p): _ball(hud,p,1.5,game.Data.SEAT_COLORS[i])
+	_ball(hud,ball,2,game.Data.SEAT_COLORS[game.player_index] if game.online.active else Color("#fffdf1"))
 
 func _draw_marginalia(hud: Control, plot: Rect2) -> void:
 	# The pointer and measured bar stay clear of the diagram on every page.
@@ -227,9 +232,9 @@ func _draw_marginalia(hud: Control, plot: Rect2) -> void:
 	hud.draw_line(start+Vector2(length,-3),start+Vector2(length,3),INK,1)
 	hud.text(start+Vector2(length+5,4),caption,10,INK,hud.bold)
 
-static func _ball(hud: Control, p: Vector2, radius: float) -> void:
+static func _ball(hud: Control, p: Vector2, radius: float, color:=Color("#fffdf1")) -> void:
 	hud.draw_circle(p, radius+1.6, INK, true, -1, true)
-	hud.draw_circle(p, radius, Color("#fffdf1"), true, -1, true)
+	hud.draw_circle(p, radius, color, true, -1, true)
 
 static func _flag(hud: Control, p: Vector2, on_dark := false) -> void:
 	var pole := PAPER if on_dark else INK
@@ -319,16 +324,20 @@ func _draw_live(hud: Control, game: Node, plot: Rect2) -> void:
 				var tip := route[-1]
 				hud.draw_polyline(PackedVector2Array([tip-direction.rotated(.57)*7,tip,tip-direction.rotated(-.57)*7]),AIM,2,true)
 	_flag(hud,pin)
-	for i in range(game.players.size()):
-		if i == game.player_index or game.players[i].done: continue
-		var p := project(game.players[i].pos,plot)
-		if edges.has_point(p):
-			hud.draw_circle(p,4.7,INK,true,-1,true)
-			hud.draw_circle(p,3.4,Color(game.Data.GOLFERS[game.players[i].golfer][2]),true,-1,true)
-			var label_at := Vector2(clampf(p.x+5,plot.position.x+2,plot.end.x-14),p.y-4)
-			hud.draw_string_outline(hud.bold,label_at,str(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1,10,3,PAPER)
-			hud.text(label_at,str(i+1),10,INK,hud.bold)
-	if edges.has_point(ball): _ball(hud,ball,4.3)
+	if game.online.active:
+		hud._other_balls(plot)
+	else:
+		for i in range(game.players.size()):
+			if i == game.player_index or game.players[i].done: continue
+			var p := project(game.players[i].pos,plot)
+			if edges.has_point(p):
+				hud.draw_circle(p,4.7,INK,true,-1,true)
+				hud.draw_circle(p,3.4,Color(game.Data.GOLFERS[game.players[i].golfer][2]),true,-1,true)
+				var label_at := Vector2(clampf(p.x+5,plot.position.x+2,plot.end.x-14),p.y-4)
+				hud.draw_string_outline(hud.bold,label_at,str(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1,10,3,PAPER)
+				hud.text(label_at,str(i+1),10,INK,hud.bold)
+	var color: Color=game.Data.SEAT_COLORS[game.player_index] if game.online.active else Color("#fffdf1")
+	if edges.has_point(ball): _ball(hud,ball,4.3,color)
 	else:
 		var segment := clip_segment(pin,ball,edges)
-		if segment.size() == 2: _ball(hud,segment[1],4.3)
+		if segment.size() == 2: _ball(hud,segment[1],4.3,color)

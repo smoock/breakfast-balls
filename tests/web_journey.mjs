@@ -35,6 +35,13 @@ async function clickGame(x, y) {
   assert(box, 'canvas has a visible layout box');
   await page.mouse.click(box.x + x * box.width / 1280, box.y + y * box.height / 800);
 }
+async function captureClubhouse(filename) {
+  await page.locator('#landing').waitFor({ state: 'hidden' });
+  await page.mouse.move(0, 0);
+  // The game publishes its state before the corresponding canvas draw.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.screenshot({ path: artifactPath(filename) });
+}
 async function key(key) { await page.keyboard.press(key); }
 async function swing(duration = 600) {
   await page.keyboard.down('Space');
@@ -63,6 +70,7 @@ try {
   await page.screenshot({ path: artifactPath('web-launcher.png'), fullPage: true });
   await launch();
   await waitFor(() => window.__breakfastBallsState?.donate_visible, 'donation available in clubhouse');
+  await captureClubhouse('web-clubhouse.png');
   const homeCheckoutPromise = page.waitForEvent('popup');
   await clickGame(380, 773);
   const homeCheckout = await homeCheckoutPromise;
@@ -77,24 +85,39 @@ try {
       vendor: gl?.getParameter(ext ? ext.UNMASKED_VENDOR_WEBGL : gl.VENDOR) };
   });
   console.log('RENDERER', JSON.stringify(gl));
-  await page.screenshot({ path: artifactPath('web-clubhouse.png') });
 
-  // Preferences exercise actual IndexedDB persistence across a page reload.
+  const secretOption = page.locator('#online-golfer option[value="8"]');
+  assert.equal(await secretOption.count(), 0);
+  for (const [x, y, golfer] of [[774,447,5], [595,300,0], [955,447,6], [595,300,0], [774,447,8]]) {
+    await clickGame(x, y);
+    await page.waitForFunction(id => window.__breakfastBallsState.golfer === id, golfer);
+  }
+  assert.equal(await secretOption.textContent(), 'Bengal Benedict');
+  assert.deepEqual((await snapshot()).golfer_ratings, [10,10,10,10,10]);
+  await captureClubhouse('web-unlocked.png');
+
+  // An immediate reload must preserve both the unlock and swing guidance.
   await clickGame(370, 670);
   await waitFor(() => window.__breakfastBallsState?.settings_open, 'open browser settings');
   await waitFor(() => window.__breakfastBallsState?.donate_visible === false, 'settings hides home donation');
   await clickGame(755, 238);
   await waitFor(() => window.__breakfastBallsState?.input_style === 1, 'save mouse guidance');
   await clickGame(840, 670);
-  await page.waitForTimeout(1800);
+  await waitFor(() => !window.__breakfastBallsState.settings_open, 'close settings before reloading');
   await page.reload();
+  assert.equal(await secretOption.count(), 1, 'online picker remembers Bengal before the engine starts');
   await launch();
+  assert.equal(await secretOption.count(), 1, 'loading game preferences does not duplicate the option');
+  await clickGame(704, 92);
+  await waitFor(() => window.__breakfastBallsState?.golfer === 8, 'secret golfer is selectable after reload');
   assert.equal((await snapshot()).input_style, 1, 'browser preference survives reload');
   checks.push('browser preference survives reload');
 
   // Repeatable short-game scenes reached through the visible clubhouse button.
-  await clickGame(232, 726);
+  await clickGame(232, 710);
   await state('aim', 'practice entered through the menu');
+  assert.equal((await snapshot()).golfer, 8);
+  await page.screenshot({ path: artifactPath('web-bengal-practice.png') });
   assert.equal((await snapshot()).donate_visible, false, 'donation hidden in practice');
   assert.equal((await snapshot()).practice_station, 0);
   assert.equal((await snapshot()).club, 13);
@@ -163,12 +186,37 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await leaveRound();
 
+  // Confirm each player keeps their golfer when switching tabs.
+  await clickGame(185, 305);
+  await waitFor(() => window.__breakfastBallsState?.player_count === 2, 'show both player tabs');
+  await clickGame(955, 305);
+  await waitFor(() => window.__breakfastBallsState?.golfer === 2, 'choose Rory for player one');
+  await clickGame(884, 207);
+  await waitFor(() => window.__breakfastBallsState?.golfer === 1, 'switch to player two');
+  await clickGame(774, 447);
+  await waitFor(() => window.__breakfastBallsState?.golfer === 5, 'choose Bready for player two');
+  await clickGame(760, 207);
+  await waitFor(() => window.__breakfastBallsState?.golfer === 2, 'player one keeps Rory');
+  await clickGame(884, 207);
+  await waitFor(() => window.__breakfastBallsState?.golfer === 5, 'player two keeps Bready');
+  await captureClubhouse('web-golfers.png');
+  await clickGame(96, 305);
+  await waitFor(() => window.__breakfastBallsState?.player_count === 1 && window.__breakfastBallsState.golfer === 2,
+    'return to a solo round with player one');
+  await clickGame(240, 487);
+  await waitFor(() => window.__breakfastBallsState?.round_length === 9, 'choose nine holes');
+  await clickGame(317, 549);
+  await waitFor(() => window.__breakfastBallsState?.nine_side === 1, 'choose the back nine');
+  await clickGame(112, 487);
+  await waitFor(() => window.__breakfastBallsState?.round_length === 3, 'return to three holes');
+
   // Original round journey, including scorecard and opening-shot Breakfast Ball.
   await clickGame(317, 549);
   await waitFor(() => window.__breakfastBallsState?.amen_corner, 'choose Amen Corner');
   await key('Enter'); await state('name_entry', 'start normal round');
   await key('Enter'); await state('aim', 'confirm player name');
   assert.equal((await snapshot()).hole_number, 11, 'the trio begins on White Dogwood');
+  await page.locator('#canvas').screenshot({ path: artifactPath('web-tee.png') });
   await key('v'); await waitFor(() => window.__breakfastBallsState.overview, 'scout the approach');
   await key('v'); await waitFor(() => !window.__breakfastBallsState.overview, 'return to address');
   await key('Tab'); await state('scorecard', 'Tab opens scorecard without moving browser focus');

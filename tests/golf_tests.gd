@@ -30,6 +30,46 @@ func simulate() -> void:
 		game._physics_process(1.0/60.0)
 	check(false,"shot settled within bounded physics steps")
 
+func test_secret_golfer() -> void:
+	# Use a disposable preferences file so running tests never unlocks a real save.
+	var original_path: String=game.preferences_path
+	var original_style: int=game.input_style
+	var original_unlock: bool=game.bengal_unlocked
+	game.preferences_path=OS.get_cache_dir()+"/breakfast-golfer-%d.cfg"%OS.get_process_id()
+	game.bengal_unlocked=false
+	game.set_input_style(1)
+	game.hud._action("golfer:8")
+	check(game.active_golfer()==0,"locked golfer cannot be selected directly")
+	game.hud._action("players:2")
+	for id in [5,0,6]: game.hud._action("golfer:%d"%id)
+	game.hud._action("slot:1")
+	for id in [0,5]: game.hud._action("golfer:%d"%id)
+	check(not game.bengal_unlocked and game.roster==[6,5,2,3],"changing player breaks the code")
+	for id in [5,0,2,0,5]: game.hud._action("golfer:%d"%id)
+	check(not game.bengal_unlocked and game.active_golfer()==5,"wrong sequence leaves picks intact")
+	for id in [5,0,6,0,5]: game.hud._action("golfer:%d"%id)
+	check(game.bengal_unlocked and game.hud.just_unlocked,"correct sequence reveals secret golfer")
+	check(game.roster==[6,Data.BENGAL,2,3],"unlock only changes the active player")
+	game.input_style=0
+	game.bengal_unlocked=false
+	game._load_preferences()
+	check(game.bengal_unlocked and game.input_style==1,"unlock preserves saved input style")
+	game.set_input_style(0)
+	game.bengal_unlocked=false
+	game._load_preferences()
+	check(game.bengal_unlocked,"changing controls preserves the unlock")
+	for id in [5,0,6,0,5]: game.hud._action("golfer:%d"%id)
+	check(game.active_golfer()==5 and not game.hud.just_unlocked,"code fires only once")
+	game.hud._action("golfer:8")
+	check(game.active_golfer()==Data.BENGAL,"unlocked golfer can be selected again")
+	DirAccess.remove_absolute(game.preferences_path)
+	game.preferences_path=original_path
+	game.input_style=original_style
+	game.bengal_unlocked=original_unlock
+	game.roster=[0,1,2,3]
+	game.active_slot=0
+	game.player_count=1
+
 func run() -> void:
 	check(Data.CLUBS.size()==14,"14 clubs")
 	check(Data.HOLES.size()==18,"18 holes")
@@ -44,6 +84,7 @@ func run() -> void:
 	game.sound_enabled=false
 	game.records_enabled=false
 	root.add_child(game)
+	test_secret_golfer()
 	game.hud._action("trio:1")
 	game.start_round()
 	check(game.round_holes==[10,11,12] and game.hole_index==10,"Amen Corner starts at White Dogwood and plays through Azalea")
@@ -299,7 +340,7 @@ func run() -> void:
 	game.course.build(13); check(game.course.bunkers.is_empty(),"fourteenth has no bunkers")
 	game.course.build(0); check(game.course.center_x(-game.course.length_m)>0,"first hole doglegs right")
 	game.course.build(12); check(game.course.creek_points.size()>10 and game.course.lie_at(game.course.ground_point(game.course.green_center.x,20.0-game.course.length_m))=="WATER","thirteenth has winding creek")
-	for i in range(8): check(ResourceLoader.exists("res://game/assets/portraits/golfer-%d.png"%i),"portrait asset exists")
+	for i in Data.GOLFERS.size(): check(ResourceLoader.exists("res://game/assets/portraits/golfer-%d.png"%i),"portrait asset exists")
 	game.player_count=2; game.mode=1; game.round_length=3; game.start_round()
 	var chosen: Array=game.round_holes.duplicate()
 	for i in range(3):
@@ -309,8 +350,13 @@ func run() -> void:
 		if i==2: check("expire" in game.hole_message,"random round final skins expire correctly")
 		game.next_hole()
 	check(game.state=="finished","random three-hole round finishes")
-	for i in range(8):
+	for i in Data.GOLFERS.size():
 		game.players[0].golfer=i; game.player_index=0; game._build_golfer(); game._align_golfer()
+		if i==Data.BENGAL:
+			var head=game.golfer.torso.get_node("HeadPivot")
+			var face: MeshInstance3D=head.find_child("BengalHead",true,false)
+			check(face!=null and not head.has_node("Face"),"Bengal has a dedicated head on the swing rig")
+			check(face.get_active_material(0).vertex_color_use_as_albedo and (face.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_COLOR)!=0,"Bengal renders his painted fur and stripes")
 		game._pose_swing(-2.25)
 		check(game.golfer.get_node("SwingTorso").rotation.y<0,"backswing coils away from target")
 		game._pose_swing(2.25)

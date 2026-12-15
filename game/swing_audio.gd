@@ -48,7 +48,10 @@ func splash() -> void:
 func sink(celebrate: bool) -> void:
 	_play(&"cup")
 	if celebrate:
-		_play(&"chime")
+		chime()
+
+func chime() -> void:
+	_play(&"chime")
 
 func crack() -> void:
 	_play(&"egg")

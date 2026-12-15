@@ -30,13 +30,22 @@ func capture(label: String) -> void:
 	print("STATS_CAPTURE "+label)
 
 func run() -> void:
-	game=Main.new(); game.sound_enabled=false; root.add_child(game)
+	game=Main.new()
+	game.preferences_path=OS.get_cache_dir()+"/breakfast-visual-%d.cfg"%OS.get_process_id()
+	game.sound_enabled=false; root.add_child(game)
 	game.records_enabled=false; game.set_process(false); game.set_physics_process(false)
 	await click_action("players:4")
-	for golfer in range(8):
+	for golfer in range(Main.Data.BENGAL):
 		await click_action("golfer:%d"%golfer)
 		check(game.roster[0]==golfer,"click selects golfer %d"%golfer)
 		await capture("golfer-%d"%golfer)
+	for golfer in [5,0,6,0,5]:
+		await click_action("golfer:%d"%golfer)
+	check(game.active_golfer()==Main.Data.BENGAL,"code clicks select Bengal")
+	await capture("unlock")
+	await click_action("golfer:0")
+	await click_action("golfer:%d"%Main.Data.BENGAL)
+	check(game.active_golfer()==Main.Data.BENGAL,"secret card reselects Bengal")
 	await click_action("golfer:2"); await click_action("slot:1"); await click_action("golfer:5")
 	await click_action("slot:0"); await capture("menu")
 	check(game.roster[0]==2 and game.roster[1]==5,"each player retains their golfer")
@@ -62,4 +71,5 @@ func run() -> void:
 	await click_action("station:1"); await key(KEY_SPACE); game._process(0.4); await capture("touch")
 	check(game.active_golfer()==4 and game.pressure_reason()=="","practice keeps selected short-game specialist")
 	print("GOLFER_STATS_VISUAL_QA: %d failures"%failures)
+	DirAccess.remove_absolute(game.preferences_path)
 	game.free(); quit(1 if failures else 0)

@@ -114,6 +114,28 @@ try {
   await tap('trio:1');
   await expectField('amen_corner', true);
   await screenshot('amen-corner');
+  await tap('golfers');
+  for (let id = 0; id < 8; id++) {
+    const tile = await target(`golfer:${id}`);
+    assert(Math.min(tile.width, tile.height) >= 44, 'starting portraits are finger-sized');
+  }
+  assert(!('golfer:8' in (await snapshot()).touch_targets));
+  await screenshot('golfers');
+  for (const id of [5, 0, 6, 0]) {
+    await tap(`golfer:${id}`);
+    await expectField('golfer', id);
+  }
+  await tap('golfer:5');
+  await expectField('golfer', 8);
+  const secret = await target('golfer:8');
+  assert(Math.min(secret.width, secret.height) >= 44, 'Bengal has a reachable portrait');
+  await screenshot('unlocked');
+  await tap('golfer:0');
+  await expectField('golfer', 0);
+  await tap('golfer:8');
+  await expectField('golfer', 8);
+  console.log('PASS secret portrait appears and stays selectable after changing golfers');
+  await tap('setup');
   await tap('home');
   await tap('play');
   await expectField('state', 'name_entry');
@@ -124,6 +146,8 @@ try {
   await expectField('name_entry_value', 'ACE');
   await tap('confirmname');
   await expectField('state', 'aim');
+  assert.equal((await snapshot()).golfer, 8, 'Bengal reaches the tee');
+  assert.deepEqual((await snapshot()).golfer_ratings, [10,10,10,10,10]);
   assert.equal((await snapshot()).player_tags[0], 'ACE');
   await checkDock();
   await expectField('hole_number', 11);
