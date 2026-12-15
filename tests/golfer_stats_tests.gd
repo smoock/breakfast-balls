@@ -34,12 +34,16 @@ func key(pressed: bool) -> void:
 func run() -> void:
 	check(Data.GOLFER_PROFILES.size()==Data.GOLFERS.size(),"every golfer has a profile")
 	var seen: Dictionary={}
-	for profile in Data.GOLFER_PROFILES:
+	for id in Data.GOLFER_PROFILES.size():
+		var profile: Dictionary=Data.GOLFER_PROFILES[id]
 		check(profile.ratings.size()==5,"five readable dimensions")
 		var total: int=0
 		for rating in profile.ratings:
 			check(rating>=1 and rating<=10,"rating on shared 1–10 scale"); total+=int(rating)
-		check(total==30,"equal stat budgets")
+		if id==Data.BENGAL:
+			check(total==50,"all five secret golfer ratings are maxed")
+		else:
+			check(total==30,"equal stat budgets for starting golfers")
 		check(not seen.has(str(profile.ratings)),"distinct strengths for every golfer")
 		seen[str(profile.ratings)]=true
 	game=Main.new(); game.sound_enabled=false; root.add_child(game)
@@ -53,7 +57,7 @@ func run() -> void:
 	var real_course: Node3D=game.course
 	flat=Flat.new(); game.add_child(flat); game.course=flat
 	var carries: Array=[]
-	for golfer in range(8):
+	for golfer in Data.GOLFERS.size():
 		setup(golfer,0)
 		var expected: float=game.club_range()
 		game._update_marker()

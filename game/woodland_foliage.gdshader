@@ -19,7 +19,11 @@ void vertex() {
 		vec3(dot(axes[0], axes[0]), dot(axes[1], axes[1]), dot(axes[2], axes[2]));
 	VERTEX += local_sway * (0.16 + tip * tip) * smoothstep(4.0, 14.0, VERTEX.y);
 	crown_normal = MODELVIEW_NORMAL_MATRIX * NORMAL;
-	tree_tint = mix(vec3(0.88, 0.95, 0.98), vec3(1.06, 1.00, 0.88), fract(phase * 1.618));
+	// Higher sprays receive warmer direct light. Keep the lower crown open
+	// and cool where ambient light penetrates the pine and oak canopy.
+	float exposure = smoothstep(4.0, 16.0, VERTEX.y+tip*0.62);
+	vec3 leaf_tint = mix(vec3(0.87, 0.94, 1.00), vec3(1.10, 1.02, 0.85), fract(phase*1.618));
+	tree_tint = leaf_tint * mix(vec3(0.76,0.83,0.88),vec3(1.15,1.09,0.93),exposure);
 }
 
 void fragment() {

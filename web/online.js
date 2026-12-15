@@ -1,9 +1,15 @@
-/* Private-room transport. Seat credentials stay in this tab, never in invite URLs. */
+/* Private-room transport. Never put a seat credential in a URL or the game. */
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
   const storageKey = 'breakfast-balls-online-v1';
-  const golfers = ['Ernie Eggs', 'Thotty Scheffler', 'Rory Whacklroy', 'Ballin Morikowa', 'Jon Rahmlette', 'Bready Couples', 'Justin Thyme', 'Bubba Waffles'];
+  const inviteCode = new URL(location.href).searchParams.get('room')?.toUpperCase();
+  const invited = /^[A-Z0-9]{6}$/.test(inviteCode || '');
+  const golfers = ['Ernie Eggs', 'Thotty Scheffler', 'Rory Whacklroy', 'Ballin Morikowa', 'Jon Rahmlette', 'Bready Couples', 'Justin Thyme', 'Bubba Waffles', 'Bengal Benedict'];
+  const bengalId = 8;
+  const bengalKey = 'breakfast-balls-bengal-v1';
+  const bengalCode = [5, 0, 6, 0, 5]; // Same order as BENGAL_CODE in game/hud.gd.
+  const golferPicks = [];
   const golferProfiles = JSON.parse($('golfer-profiles')?.textContent || '[]');
   const statNames = ['Power', 'Accuracy', 'Touch', 'Putting', 'Composure'];
   const statHints = ['Full-shot carry', 'Full-swing forgiveness', 'Chip & pitch forgiveness', 'Putt forgiveness', 'Steadier pressure timing'];
@@ -25,6 +31,13 @@
   let failures = 0;
   let transientMessage = '';
   let generation = 0;
+  let warming = false;
+  let finishedAt = 0;
+  let reaction = null;
+  let lastReaction = -Infinity;
+  const seenCheers = new Set();
+  const cheerButtons = [...$('online-reactions').querySelectorAll('button')];
+  const roundTools = ['online-cover', 'online-reclaim', 'online-rematch', 'online-check', 'online-reactions'].map($);
 
   function message(value = '', error = false) {
     $('online-message').textContent = value;
@@ -33,9 +46,19 @@
 
   function saveCredentials(paused = false) {
     try {
-      if (credentials) sessionStorage.setItem(storageKey, JSON.stringify({ ...credentials, paused }));
-      else sessionStorage.removeItem(storageKey);
-    } catch { message('Your browser could not save this seat. Keep this tab open to stay in the room.', true); }
+      sessionStorage.setItem(storageKey, JSON.stringify({ ...credentials, paused }));
+    } catch { message('Keep this tab open. Your browser could not save this session.', true); }
+    try {
+      if (credentials?.remember) {
+        // Opening a new tab must never take control without a deliberate resume.
+        localStorage.setItem(storageKey, JSON.stringify({ ...credentials, paused: true, expires: Date.now() + 86400000 }));
+      } else {
+        const other = JSON.parse(localStorage.getItem(storageKey) || 'null');
+        if (other?.token === credentials.token) localStorage.removeItem(storageKey);
+      }
+    } catch {
+      if (credentials?.remember) message('This browser can only remember your seat in this tab.', true);
+    }
   }
 
   function command(value) {
@@ -43,29 +66,24 @@
   }
 
   function canAct() {
-    return !!(credentials && connected && !stopped && !actionQueue.length && !starting && room?.status !== 'finished' && room?.snapshot && credentials.seat === room.snapshot.player_index);
+    return !!(credentials && connected && !stopped && !actionQueue.length && !starting && room?.status === 'playing' && credentials.seat === (room.coverSeat ?? room.snapshot?.player_index));
   }
 
-  function render() {
-    const joined = !!(credentials && room && !stopped);
-    const playing = joined && room.status !== 'lobby';
-    $('online-setup').hidden = joined;
-    $('online-lobby').hidden = !joined;
-    $('online-resume-room').hidden = !(credentials && stopped);
-    $('online-reset').hidden = !(credentials && stopped);
-    $('online-bar').hidden = !playing;
-    if (document.documentElement.dataset.online !== String(playing)) {
-      document.documentElement.dataset.online = String(playing);
-      if (window.BreakfastLaunch?.state === 'playing') window.BreakfastLaunch.updateControls();
-    }
-    $('online-create').disabled = busy;
-    $('online-join').disabled = busy;
-    if (!joined) return;
-    $('online-room-code').textContent = room.code;
-    $('online-bar-code').textContent = room.code;
-    const config = room.config;
-    $('online-round-summary').textContent = `${modes[config.mode]} · ${config.mode === 2 ? 3 : config.holes} holes · ${config.tees ? 'Club' : 'Championship'} tees${config.holes === 9 && config.mode !== 2 ? (config.nine ? ' · Back nine' : ' · Front nine') : ''}`;
-    $('online-roster').replaceChildren(...room.seats.map((seat, index) => {
+  function portrait(index) {
+    const image = document.createElement('img');
+    image.className = 'golfer-portrait';
+    image.loading = 'lazy';
+    image.alt = '';
+    image.src = `golfer-${Number(index)}.webp`;
+    return image;
+  }
+
+  function renderRoster() {
+    const roster = $('online-roster');
+    const key = JSON.stringify([room.status, credentials.seat, room.seats]);
+    if (roster.dataset.roster === key) return;
+    roster.dataset.roster = key;
+    roster.replaceChildren(...room.seats.map((seat, index) => {
       const item = document.createElement('li');
       const number = document.createElement('span');
       number.className = 'seat-number'; number.textContent = String(index + 1);
@@ -75,16 +93,81 @@
       info.append(name, golfer);
       const role = document.createElement('span'); role.className = 'seat-role';
       role.textContent = [index === credentials.seat ? 'You' : '', index === 0 ? 'Host' : ''].filter(Boolean).join(' · ');
-      item.append(number, info, role); return item;
+      const presence = document.createElement('strong');
+      const away = seat.presence === 'away';
+      presence.textContent = away ? 'Away' : room.status === 'lobby' ? 'Ready' : 'Connected';
+      presence.classList.toggle('away', away);
+      role.append(presence);
+      item.append(number, portrait(seat.golfer), info, role);
+      if (room.status === 'lobby' && away && index !== credentials.seat && (credentials.seat === 0 || index === 0)) {
+        const remove = document.createElement('button');
+        remove.className = 'text-button'; remove.textContent = 'Free seat';
+        remove.addEventListener('click', () => enqueue('remove', null, { target: index }));
+        item.append(remove);
+      }
+      return item;
     }));
-    $('online-start').hidden = playing || credentials.seat !== 0;
-    $('online-start').disabled = room.seats.length < 2 || starting || !connected || actionQueue.length > 0;
+  }
+
+  function render() {
+    const joined = !!(credentials && room && !stopped);
+    const playing = joined && room.status !== 'lobby';
+    $('online-title').textContent = playing ? 'Round details.' : joined ? 'Your group.' : invited ? 'Join your group.' : 'Meet on the first tee.';
+    $('online-setup').hidden = joined;
+    $('online-lobby').hidden = !joined;
+    $('online-resume-room').hidden = !(credentials && stopped);
+    $('online-reset').hidden = !(credentials && stopped);
+    if (credentials) $('online-resume-room').textContent = `Resume room ${credentials.code}`;
+    $('online-forget').hidden = !playing;
+    $('online-bar').hidden = !playing;
+    if (document.documentElement.dataset.online !== String(playing)) {
+      document.documentElement.dataset.online = String(playing);
+      if (window.BreakfastLaunch?.state === 'playing') window.BreakfastLaunch.updateControls();
+    }
+    $('online-create').disabled = busy;
+    $('online-join').disabled = busy;
+    if (!joined) return;
+    // Move the same controls into the room on phones. Keep the single toolbar
+    // row available for the room code and turn status, including in landscape.
+    const anchor = window.BreakfastLaunch?.phoneLayout ? $('online-roster') : $('online-leave');
+    if (anchor.parentElement !== roundTools[0].parentElement) anchor.before(...roundTools);
+    const host = credentials.seat === 0;
+    const live = room.status === 'playing';
+    const ready = room.seats.filter(s => s.presence !== 'away').length;
+    const blocked = starting || !connected || !!actionQueue.length;
+    $('online-room-code').textContent = room.code;
+    $('online-bar-code').textContent = room.code;
+    const config = room.config;
+    $('online-round-summary').textContent = `${modes[config.mode]} · ${config.mode === 2 ? 3 : config.holes} holes · ${config.tees ? 'Club' : 'Championship'} tees${config.holes === 9 && config.mode !== 2 ? (config.nine ? ' · Back nine' : ' · Front nine') : ''}`;
+    renderRoster();
+    $('online-start').hidden = playing || !host;
+    $('online-start').disabled = ready < 2 || ready !== room.seats.length || blocked;
+    $('online-rematch').hidden = !host || room.status !== 'finished';
+    $('online-rematch').disabled = blocked;
+    $('online-copy').hidden = playing;
     $('online-return').hidden = !playing;
-    $('online-lobby-hint').textContent = playing ? 'Refresh this tab to reconnect to your seat. Share this room only with people you want to play with.' : credentials.seat === 0 ? (room.seats.length < 2 ? 'Share the invite. You can tee off once another golfer joins.' : `${room.seats.length} golfers ready. Start when everyone is here.`) : 'You are in. The host will start the round when everyone is here.';
-    const activeName = room.seats[room.snapshot?.player_index]?.name || 'your group';
-    let status = transientMessage || (starting ? 'Opening the course…' : !connected ? 'Reconnecting… your seat is saved' : actionQueue.length ? 'Syncing your shot…' : room.status === 'finished' ? 'Round complete' : canAct() ? 'Your turn' : `Watching ${activeName}`);
+    $('online-lobby-hint').textContent = playing
+      ? 'If someone is away, another player can cover their turn. Return from Play online to resume a saved seat.'
+      : ready !== room.seats.length ? 'A golfer is away. Wait for them to return or free their seat.'
+      : !host ? 'You’re in. Your host will start the round.'
+      : ready < 2 ? 'Share your invite to bring a friend to the first tee.' : `${ready} golfers ready. Start when everyone is here.`;
+    const owner = room.snapshot?.player_index;
+    const controller = room.coverSeat ?? owner;
+    const activeName = room.seats[owner]?.name;
+    const covered = controller !== owner;
+    const canSwitch = live && room.snapshot.state !== 'flight';
+    const away = room.seats[controller]?.presence === 'away' && room.seats[owner]?.presence === 'away';
+    $('online-cover').hidden = !(canSwitch && away && credentials.seat !== controller && credentials.seat !== owner);
+    if (live) $('online-cover').textContent = `Cover ${activeName}’s turn`;
+    $('online-reclaim').hidden = !(canSwitch && covered && credentials.seat === owner);
+    $('online-cover').disabled = $('online-reclaim').disabled = blocked;
+    $('online-reactions').hidden = !live;
+    for (const button of cheerButtons) button.disabled = !connected || performance.now() - lastReaction < 1100;
+    const watching = away ? `${activeName} is away` : covered ? `${room.seats[controller].name} covering ${activeName}` : `Watching ${activeName}`;
+    const turn = canAct() ? (covered ? `Covering ${activeName}` : 'Your turn') : watching;
+    let status = transientMessage || (starting ? 'Opening the course…' : !connected ? 'Reconnecting… your seat is saved' : actionQueue.length ? 'Saving…' : room.status === 'finished' ? 'Round complete' : turn);
     if (!connected && failures > 4) status = 'Connection interrupted · retrying';
-    $('online-bar-status').textContent = status;
+    if ($('online-bar-status').textContent !== status) $('online-bar-status').textContent = status;
     const shotAge = room.shotStartedAt ? Date.now() - (typeof room.shotStartedAt === 'number' ? room.shotStartedAt : Date.parse(room.shotStartedAt)) : 0;
     for (const button of [$('online-recover'), $('online-room-recover')]) {
       button.hidden = !(playing && connected && room.shotStartedAt && shotAge >= 60000);
@@ -113,13 +196,63 @@
 
   function schedule(delay) {
     clearTimeout(timer);
-    if (!stopped && !(room?.status === 'finished' && !actionQueue.length)) timer = setTimeout(tick, delay);
+    if (stopped) return;
+    // Avoid consuming the group's quota indefinitely on an idle scorecard.
+    // A tab returning to the foreground or a rematch request wakes the loop.
+    if (delay > 0 && connected && finishedAt && Date.now() - finishedAt > 300000 && !actionQueue.length) {
+      $('online-bar-status').textContent = 'Round complete';
+      $('online-check').hidden = credentials.seat === 0;
+      return;
+    }
+    timer = setTimeout(tick, delay);
   }
 
   function pollDelay() {
     if (failures) return Math.min(10000, 1000 * 2 ** Math.min(failures - 1, 4));
-    if (document.hidden) return 5000;
-    return room?.shotStartedAt || room?.status === 'lobby' ? 1000 : 1800;
+    if (document.hidden || room?.status === 'finished') return 5000;
+    return room?.status === 'lobby' ? 1500 : 1100;
+  }
+
+  function pollBody() {
+    const body = { op: 'poll', revision: room?.revision };
+    const state = window.__breakfastBallsState;
+    if (canAct() && state?.state === 'aim' && state.online_revision === room.revision && state.online_can_act) {
+      const { club, aim, spin, shot_style } = state;
+      body.prep = { club, aim, spin, shot_style };
+    }
+    if (reaction !== null) {
+      body.reaction = reaction;
+      reaction = null;
+    }
+    return body;
+  }
+
+  function showCheers() {
+    const current = new Set();
+    for (const item of room.reactions || []) {
+      current.add(item.id);
+      if (seenCheers.has(item.id)) continue;
+      seenCheers.add(item.id);
+      const cheer = document.createElement('div');
+      const sender = document.createElement('strong');
+      sender.textContent = room.seats[item.seat].name;
+      cheer.append(sender, cheerButtons[item.reaction].textContent);
+      $('online-cheers').append(cheer);
+      setTimeout(() => cheer.remove(), 3000);
+    }
+    for (const id of seenCheers) if (!current.has(id)) seenCheers.delete(id);
+  }
+
+  function warmCourse() {
+    if (warming || window.BreakfastLaunch?.state !== 'idle') return;
+    warming = true;
+    for (const href of ['index.js', 'index.wasm', 'index.pck']) {
+      const link = document.createElement('link');
+      link.rel = 'preload'; link.href = href;
+      link.as = href.endsWith('.js') ? 'script' : 'fetch';
+      if (link.as === 'fetch') link.crossOrigin = 'anonymous';
+      document.head.append(link);
+    }
   }
 
   async function request(body) {
@@ -135,7 +268,7 @@
       error.status = response.status; error.room = data.room; error.code = data.error;
       throw error;
     }
-    if (!data.room || !Number.isInteger(data.room.revision)) throw new Error('The clubhouse returned an incomplete update. Trying again…');
+    if (!data.left && !Number.isInteger(data.room?.revision)) throw new Error('The clubhouse returned an incomplete update. Trying again…');
     return data;
   }
 
@@ -154,21 +287,25 @@
 
   async function acceptRoom(next, selfAction = false) {
     room = next;
+    finishedAt = room.status === 'finished' ? finishedAt || Date.now() : 0;
+    $('online-check').hidden = true;
     if (failures) message('');
     connected = true; failures = 0;
     if (room.notice) message(room.notice);
     render();
-    if (room.status === 'lobby' || !room.snapshot) return;
+    if (room.status === 'lobby' || !room.snapshot) { warmCourse(); return; }
     await ensureEngine();
     if (stopped) return;
-    // A load may take a while. Apply the freshest canonical room available.
-    if (room.revision <= appliedRevision) {
-      if (!actionQueue.length) command({ type: 'ack', revision: room.revision, canAct: canAct() });
-      return;
+    const control = { revision: room.revision, canAct: canAct(), coverSeat: room.coverSeat ?? -1 };
+    if (room.revision > appliedRevision && !selfAction) {
+      command({ type: 'apply', ...control, seat: credentials.seat, snapshot: room.snapshot });
+    } else if (!actionQueue.length) {
+      command({ type: 'ack', ...control });
     }
     appliedRevision = room.revision;
-    if (selfAction) command({ type: 'ack', revision: room.revision, canAct: canAct() });
-    else command({ type: 'apply', seat: credentials.seat, revision: room.revision, snapshot: room.snapshot, canAct: canAct(), seats: room.seats, config: room.config });
+    if (room.prep && !control.canAct && !actionQueue.length) command({ type: 'preview', ...control, prep: room.prep });
+    if (room.status === 'playing') showCheers();
+    else $('online-cheers').replaceChildren();
     render();
   }
 
@@ -177,13 +314,16 @@
     inRequest = true;
     const cycle = generation;
     const action = actionQueue[0];
-    if (action && action.revision === undefined) action.revision = room.revision;
     try {
-      const response = await request({ code: credentials.code, token: credentials.token, ...(action || { op: 'poll' }) });
+      const response = await request({ code: credentials.code, token: credentials.token, ...(action || pollBody()) });
       if (cycle !== generation) return;
+      if (Number.isInteger(response.seat) && credentials.seat !== response.seat) {
+        credentials.seat = response.seat;
+        saveCredentials();
+      }
       if (action) actionQueue.shift();
-      if (action?.op === 'start' || response.room.status !== 'lobby') starting = false;
-      await acceptRoom(response.room, !!action && action.op !== 'recover' && response.room.revision === action.revision + 1);
+      if (action?.op === 'start' || action?.op === 'rematch') starting = false;
+      await acceptRoom(response.room, !!action?.snapshot && response.room.revision === action.revision + 1);
     } catch (error) {
       if (cycle !== generation) return;
       if (error.status && error.status < 500 && error.status !== 429) {
@@ -196,12 +336,14 @@
         }
         if (error.status === 401 || error.status === 404 || error.status === 410 || error.code === 'wrong_origin') {
           stopped = true; connected = false; command({ type: 'lock' });
-          saveCredentials(true);
-          message(`${error.message} You can try resuming, or create or join another room.`, true);
+          if (error.code !== 'wrong_origin') forgetSeat();
+          message(`${error.message} Create or join another room.`, true);
           $('online-dialog').showModal();
           render();
         } else {
           message(error.message, true);
+          transientMessage = error.message;
+          setTimeout(() => { transientMessage = ''; render(); }, 4000);
           appliedRevision = -1;
           if (error.room) {
             await acceptRoom(error.room);
@@ -217,19 +359,37 @@
       }
     } finally {
       inRequest = false;
-      if (cycle === generation) schedule(actionQueue.length && !failures ? 0 : pollDelay());
+      if (cycle === generation) schedule((actionQueue.length || reaction !== null) && !failures ? 0 : pollDelay());
     }
   }
 
-  function enqueue(op, snapshot) {
+  function enqueue(op, snapshot, options = {}) {
     if (stopped || !credentials || !room) return;
-    const action = { op, actionId: crypto.randomUUID() };
+    if (actionQueue.length) return;
+    const action = { op, actionId: crypto.randomUUID(), revision: room.revision, ...options };
     if (snapshot) action.snapshot = snapshot;
     actionQueue.push(action);
     command({ type: 'lock' }); render(); schedule(0);
   }
 
+  // The lobby can open before Godot loads the clubhouse preferences.
+  let bengalUnlocked = false;
+  function showBengal() {
+    if (bengalUnlocked) return;
+    $('online-golfer').add(new Option(golfers[bengalId], String(bengalId)));
+    bengalUnlocked = true;
+  }
+
+  try {
+    if (localStorage.getItem(bengalKey) === '1') showBengal();
+  } catch { /* Godot can still unlock this session when storage is disabled. */ }
+
   window.BreakfastOnline = Object.freeze({
+    get bengalUnlocked() { return bengalUnlocked; },
+    unlockBengal() {
+      showBengal();
+      try { localStorage.setItem(bengalKey, '1'); } catch { /* Available in this tab. */ }
+    },
     ready(callback) {
       if (typeof callback !== 'function') return;
       bridge = callback; bridgeReadyResolve();
@@ -237,7 +397,8 @@
     emit(json) {
       let value;
       try { value = typeof json === 'string' ? JSON.parse(json) : json; } catch { return; }
-      if (!value || !['start', 'shot', 'settle', 'advance', 'breakfast', 'next'].includes(value.action)) return;
+      if (value?.action === 'request_rematch') { queueMicrotask(() => startRound(true)); return; }
+      if (!value || !['start', 'rematch', 'shot', 'settle', 'advance', 'breakfast', 'next'].includes(value.action)) return;
       enqueue(value.action, value.snapshot);
     },
   });
@@ -252,32 +413,50 @@
       const config = { mode: Number($('online-mode').value), holes: Number($('online-holes').value), tees: Number($('online-tees').value), nine: Number($('online-nine').value) };
       if (config.mode === 2) config.holes = 3;
       const data = await request({ op, code: op === 'join' ? code : undefined, name: $('online-name').value.trim().toUpperCase(), golfer: Number($('online-golfer').value), config: op === 'create' ? config : undefined, actionId: crypto.randomUUID() });
-      credentials = { code: data.code || data.room.code, token: data.token, seat: data.seat };
+      credentials = { code: data.code || data.room.code, token: data.token, seat: data.seat, remember: $('online-remember').checked };
       if (!credentials.token || !Number.isInteger(credentials.seat)) throw new Error('Your seat could not be confirmed. Try again.');
       generation += 1; stopped = false; connected = true; failures = 0; appliedRevision = -1;
-      saveCredentials(); message('');
+      message(''); saveCredentials();
       await acceptRoom(data.room);
       schedule(0);
     } catch (error) { message(error.message || 'Unable to join the room. Try again.', true); }
     finally { busy = false; render(); }
   }
 
-  async function startRound() {
-    if (starting || room?.status !== 'lobby' || credentials?.seat !== 0 || room.seats.length < 2) return;
+  async function startRound(rematch = false) {
+    if (stopped || !connected || starting || actionQueue.length || room?.status !== (rematch ? 'finished' : 'lobby') || credentials?.seat !== 0 || room.seats.length < 2) return;
     starting = true; render();
     try {
       await ensureEngine();
       if (stopped) return;
-      command({ type: 'start', seat: credentials.seat, seats: room.seats, config: room.config });
-      // The game creates the initial canonical snapshot and emits "start".
+      if (credentials.seat !== 0 || room.seats.length < 2 || (!rematch && room.seats.some(s => s.presence === 'away'))) throw new Error('The lobby changed. Check the golfers before starting.');
+      $('online-dialog').close();
+      $('canvas').focus({ preventScroll: true });
+      command({ type: rematch ? 'rematch' : 'start', seat: credentials.seat, seats: room.seats, config: room.config });
     } catch (error) {
       starting = false; message(error.message, true); $('online-dialog').showModal(); render();
     }
   }
 
-  function leaveRoom() {
+  function forgetSeat() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+      if (saved?.token === credentials?.token) localStorage.removeItem(storageKey);
+    } catch { /* Private browsing may disable persistent storage. */ }
+    try { sessionStorage.removeItem(storageKey); } catch { /* No tab storage. */ }
+    credentials = null;
+  }
+
+  async function leaveRoom(forget = false) {
+    if (stopped || !credentials) return;
     stopped = true; generation += 1; clearTimeout(timer);
-    actionQueue = []; command({ type: 'leave' }); saveCredentials(true);
+    actionQueue = []; command({ type: 'leave' });
+    const body = { op: 'leave', code: credentials.code, token: credentials.token };
+    if (forget || room?.status === 'lobby') forgetSeat();
+    else saveCredentials(true);
+    // Let an explicit lobby exit free its seat. If offline the server will
+    // still mark the golfer away when their heartbeat expires.
+    try { await Promise.race([request(body), new Promise(resolve => setTimeout(resolve, 2200))]); } catch { /* Leaving offline. */ }
     const url = new URL(location.href); url.searchParams.delete('room');
     location.replace(url.toString());
   }
@@ -290,13 +469,29 @@
 
   function updateOptions() {
     const pin = $('online-mode').value === '2';
-    $('online-holes').disabled = pin;
-    if (pin) $('online-holes').value = '3';
+    $('online-holes').disabled = $('online-tees').disabled = pin;
+    if (pin) { $('online-holes').value = '3'; $('online-tees').value = '0'; }
     $('online-nine-label').hidden = pin || $('online-holes').value !== '9';
   }
 
-  function renderGolferStats() {
-    const profile = golferProfiles[Number($('online-golfer').value)];
+  function pickGolfer(event) {
+    const selector = event.currentTarget;
+    if (!bengalUnlocked) {
+      golferPicks.push(Number(selector.value));
+      if (golferPicks.length > bengalCode.length) golferPicks.shift();
+      if (bengalCode.every((id, index) => golferPicks[index] === id)) {
+        window.BreakfastOnline.unlockBengal();
+        selector.value = String(bengalId);
+        renderGolferStats(true);
+        return;
+      }
+    }
+    renderGolferStats();
+  }
+
+  function renderGolferStats(justUnlocked = false) {
+    const id = Number($('online-golfer').value);
+    const profile = golferProfiles[id];
     const panel = $('online-golfer-stats');
     panel.replaceChildren();
     if (!profile) return;
@@ -304,7 +499,7 @@
     heading.textContent = profile.archetype;
     const note = document.createElement('p');
     note.textContent = profile.notes.join(' ');
-    panel.append(heading, note);
+    panel.append(portrait(id), heading, note);
     profile.ratings.forEach((rating, index) => {
       const row = document.createElement('div'); row.className = 'golfer-stat';
       const label = document.createElement('span'); label.textContent = statNames[index];
@@ -317,56 +512,91 @@
       row.append(label, bar, value, hint); panel.append(row);
     });
     const legend = document.createElement('small');
-    legend.textContent = 'Higher is better · Equal totals, different strengths'; panel.append(legend);
+    const total = profile.ratings.reduce((sum, rating) => sum + rating, 0);
+    const caption = justUnlocked ? 'Secret golfer unlocked!' : id === bengalId ? 'Secret golfer' : 'Higher is better';
+    legend.textContent = `${caption} · ${total} stat points`;
+    panel.append(legend);
   }
 
   $('play-online').addEventListener('click', openDialog);
   $('online-close').addEventListener('click', () => $('online-dialog').close());
   $('online-dialog').addEventListener('close', () => {
+    golferPicks.length = 0;
     if (window.BreakfastLaunch?.state === 'playing') $('canvas').focus({ preventScroll: true });
     else $('play-online').focus({ preventScroll: true });
   });
-  $('online-form').addEventListener('submit', (event) => { event.preventDefault(); enterRoom('create'); });
+  $('online-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    enterRoom(invited || $('online-code').value ? 'join' : 'create');
+  });
   $('online-join').addEventListener('click', () => enterRoom('join'));
   $('online-name').addEventListener('input', () => { $('online-name').value = $('online-name').value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5); });
   $('online-code').addEventListener('input', () => { $('online-code').value = $('online-code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); });
   $('online-code').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); enterRoom('join'); } });
   $('online-mode').addEventListener('change', updateOptions);
   $('online-holes').addEventListener('change', updateOptions);
-  $('online-golfer').addEventListener('change', renderGolferStats);
-  $('online-start').addEventListener('click', startRound);
+  $('online-golfer').addEventListener('change', pickGolfer);
+  $('online-start').addEventListener('click', () => startRound());
+  $('online-rematch').addEventListener('click', () => startRound(true));
+  $('online-check').addEventListener('click', () => { finishedAt = 0; schedule(0); $('online-dialog').close(); });
   $('online-copy').addEventListener('click', copyInvite);
-  $('online-bar-invite').addEventListener('click', copyInvite);
   $('online-room-details').addEventListener('click', openDialog);
   $('online-return').addEventListener('click', () => $('online-dialog').close());
-  $('online-leave').addEventListener('click', leaveRoom);
-  $('online-lobby-leave').addEventListener('click', leaveRoom);
-  $('online-reset').addEventListener('click', leaveRoom);
-  for (const button of [$('online-recover'), $('online-room-recover')]) {
-    button.addEventListener('click', () => enqueue('recover'));
+  $('online-leave').addEventListener('click', () => leaveRoom());
+  $('online-lobby-leave').addEventListener('click', () => leaveRoom());
+  $('online-forget').addEventListener('click', () => leaveRoom(true));
+  $('online-reset').addEventListener('click', () => { forgetSeat(); message('Saved seat forgotten.'); render(); });
+  for (const op of ['recover', 'room-recover', 'cover', 'reclaim']) {
+    $(`online-${op}`).addEventListener('click', () => {
+      enqueue(op === 'room-recover' ? 'recover' : op);
+      $('online-dialog').close();
+      $('canvas').focus({ preventScroll: true });
+    });
+  }
+  for (const button of cheerButtons) {
+    button.addEventListener('pointerdown', event => event.preventDefault());
+    button.addEventListener('click', () => {
+      if (!connected || room?.status !== 'playing' || performance.now() - lastReaction < 1100) return;
+      reaction = Number(button.dataset.reaction);
+      lastReaction = performance.now();
+      render(); schedule(0); setTimeout(render, 1100);
+      $('online-dialog').close();
+      $('canvas').focus({ preventScroll: true });
+    });
   }
   $('online-resume-room').addEventListener('click', () => {
     stopped = false; connected = false; failures = 0; message('Reconnecting to your room…'); saveCredentials(); render(); schedule(0);
   });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && !stopped) schedule(0); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !stopped) { finishedAt = 0; schedule(0); }
+  });
   window.addEventListener('online', () => { if (!stopped) { failures = 0; schedule(0); } });
   window.addEventListener('offline', () => { connected = false; command({ type: 'lock' }); render(); });
 
-  const inviteCode = new URL(location.href).searchParams.get('room')?.toUpperCase();
-  if (inviteCode && /^[A-Z0-9]{6}$/.test(inviteCode)) $('online-code').value = inviteCode;
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-    if (saved && /^[A-Z0-9]{6}$/.test(saved.code) && typeof saved.token === 'string' && Number.isInteger(saved.seat) && (!inviteCode || inviteCode === saved.code)) {
-      credentials = { code: saved.code, token: saved.token, seat: saved.seat };
-      stopped = !!saved.paused;
-      if (!stopped) {
-        message('Reconnecting to your room…');
-        // The shell defines its engine launcher later in this document.
-        setTimeout(() => { openDialog(); schedule(0); }, 0);
+  if (invited) {
+    $('online-code').value = inviteCode;
+    $('online-dialog').classList.add('invited');
+    $('online-intro').textContent = 'Choose your name and golfer to join this private round.';
+    $('online-code-label').textContent = 'Your room code';
+    $('online-course-options').hidden = true;
+  }
+  for (const storage of ['sessionStorage', 'localStorage']) {
+    try {
+      const saved = JSON.parse(window[storage].getItem(storageKey) || 'null');
+      if (!saved) continue;
+      if (storage === 'localStorage' && !(saved.expires > Date.now())) {
+        localStorage.removeItem(storageKey); continue;
       }
-    }
-  } catch { /* A fresh room remains available when browser storage is disabled. */ }
-  if (inviteCode && stopped) setTimeout(openDialog, 0);
+      if (!/^[A-Z0-9]{6}$/.test(saved.code) || typeof saved.token !== 'string' || !Number.isInteger(saved.seat) || (invited && inviteCode !== saved.code)) continue;
+      credentials = { code: saved.code, token: saved.token, seat: saved.seat, remember: !!saved.remember };
+      stopped = !!saved.paused || storage === 'localStorage';
+      break;
+    } catch { /* A fresh room remains available when browser storage is disabled. */ }
+  }
+  if (!stopped) {
+    message('Reconnecting to your room…');
+    setTimeout(() => { openDialog(); schedule(0); }, 0);
+  } else if (invited) setTimeout(openDialog, 0);
   renderGolferStats();
   render();
 })();

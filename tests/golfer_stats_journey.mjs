@@ -32,7 +32,9 @@ async function clickGame(x, y) {
 try {
   await page.goto(baseURL);
   await page.locator('#play-online').click();
-  for (let i = 0; i < profiles.length; i++) {
+  const initialCount = await page.locator('#online-golfer option').count();
+  assert.equal(initialCount, 8, 'only the starting golfers appear before unlocking Bengal');
+  for (let i = 0; i < initialCount; i++) {
     await page.locator('#online-golfer').selectOption(String(i));
     assert.deepEqual(await page.locator('#online-golfer-stats [role="meter"]').evaluateAll(nodes => nodes.map(n => Number(n.getAttribute('aria-valuenow')))), profiles[i].ratings);
     assert.equal(await page.locator('#online-golfer-stats > strong').textContent(), profiles[i].archetype);
@@ -50,10 +52,10 @@ try {
   await clickGame(180, 307); // Two golfers.
   await clickGame(950, 262); // Rory for P1.
   await wait(() => window.__breakfastBallsState?.golfer === 2);
-  await clickGame(770, 175); // P2.
-  await clickGame(770, 390); // Bready.
+  await clickGame(884, 207); // P2.
+  await clickGame(774, 447); // Bready.
   await wait(() => window.__breakfastBallsState?.golfer === 5);
-  await clickGame(600, 175); // P1 again.
+  await clickGame(760, 207); // P1 again.
   await wait(() => window.__breakfastBallsState?.golfer === 2);
   assert.deepEqual((await state()).golfer_ratings, profiles[2].ratings);
   await page.locator('#canvas').screenshot({ path: fileURLToPath(new URL('browser-menu.png', output)) });
@@ -85,7 +87,7 @@ try {
   assert(Math.abs(next.club_range - 267.9) < 0.001);
   await page.locator('#canvas').screenshot({ path: fileURLToPath(new URL('browser-next-player.png', output)) });
   assert.deepEqual(errors, []);
-  console.log('GOLFER_STATS_BROWSER: all 8 online profiles, narrow layout, local selection, rated shot and turn change passed; no browser errors.');
+  console.log('GOLFER_STATS_BROWSER: 8 starting online profiles, narrow layout, local selection, rated shot and turn change passed; no browser errors.');
 } finally {
   await browser.close();
 }

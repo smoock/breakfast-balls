@@ -56,9 +56,9 @@ func run() -> void:
 		if not game.course.ponds.is_empty():
 			var e: Vector4=game.course.ponds[0]
 			await capture("%02d-water"%[hole+1],game.course.ground_point(e.x,e.y),Vector3(20,25,35))
-			if game.course.ponds.size()>2:
-				var creek: Vector4=game.course.ponds[game.course.ponds.size()/2]
-				await capture("%02d-creek"%[hole+1],game.course.ground_point(creek.x,creek.y),Vector3(13,18,25))
+		if not game.course.creek_points.is_empty():
+			var creek: Vector2=game.course.creek_points[game.course.creek_points.size()/2]
+			await capture("%02d-creek"%[hole+1],game.course.ground_point(creek.x,creek.y),Vector3(13,18,25))
 		# Normal player view is included alongside the overhead inspection cameras.
 		game.players[0].pos=game.course.ground_point(pin.x,pin.z+9,0.22)
 		game._prepare_turn(); game.golfer.show(); game.ball.show(); game.marker.hide()

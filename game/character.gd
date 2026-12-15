@@ -4,6 +4,12 @@ const SHAFT_LENGTH:=1.16
 const PLAYER_SCALE := 1.3
 const MODEL=preload("res://game/assets/models/tour_golfer.glb")
 const Data = preload("res://game/data.gd")
+const BENGAL_HEAD = preload("res://game/assets/models/bengal_head.glb")
+# Bengal's separate sculpt has no human face or cap in the tour GLB.
+const BENGAL_FIT = {
+	"shoulders": 1.08, "rise": 0.0, "depth": 1.06, "limbs": 1.06,
+	"left_handed": false, "skin": "df812d", "chinos": "2c3035"
+}
 const CLUB_SHADER = preload("res://game/club_finish.gdshader")
 const FABRIC_SHADER = preload("res://game/golfer_fabric.gdshader")
 const SKIN_SHADER = preload("res://game/golfer_skin.gdshader")
@@ -99,8 +105,19 @@ func configure(identity: int, shirt_color: Color, parts: Array) -> void:
 	head.name = "HeadPivot"
 	# The fit and contact geometry are exported from Blender on their
 	# respective nodes. No second palette or club ordering to keep in sync.
-	var face: MeshInstance3D = model.get_node("Face%d" % identity)
-	var fit: Dictionary = face.get_meta("extras")
+	var face: MeshInstance3D
+	var fit: Dictionary
+	if identity == Data.BENGAL:
+		fit = BENGAL_FIT
+		var tiger := BENGAL_HEAD.instantiate()
+		var painted: MeshInstance3D = tiger.get_node("BengalHead")
+		var fur: StandardMaterial3D = painted.get_active_material(0).duplicate()
+		fur.vertex_color_use_as_albedo = true
+		painted.material_override = fur
+		head.add_child(tiger)
+	else:
+		face = model.get_node("Face%d" % identity)
+		fit = face.get_meta("extras")
 	build = fit.shoulders
 	rise = fit.rise
 	depth = fit.depth
@@ -118,7 +135,7 @@ func configure(identity: int, shirt_color: Color, parts: Array) -> void:
 			clubheads[slot] = item
 			heel_offsets[slot] = extras.heel
 			item.hide()
-		elif item == face or item.name == &"TourCap":
+		elif item == face or (face != null and item.name == &"TourCap"):
 			if item == face:
 				item.name = "Face"
 				item.lod_bias = 2.0
@@ -126,7 +143,7 @@ func configure(identity: int, shirt_color: Color, parts: Array) -> void:
 				item.scale.x = fit.cap
 			item.reparent(head, false)
 			item.position.y = -0.041
-		elif extras.has("player"):
+		elif extras.has("player") or item.name == &"TourCap":
 			item.free()
 			continue
 		for surface in item.mesh.get_surface_count():

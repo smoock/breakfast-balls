@@ -108,7 +108,7 @@ func run() -> void:
 	for hole in [2,4,6,13]:
 		game.hole_index=hole; game.start_hole()
 		check(game.course.tee.z<0 and game.course.lie_at(game.course.tee)=="TEE","club tee has safe tee lie")
-		check(absf(game.course.tee.y-game.course.height_at(game.course.tee.x,game.course.tee.z)-0.15)<0.001,"tee sits on terrain")
+		check(absf(game.course.tee.y-game.course.height_at(game.course.tee.x,game.course.tee.z)-game.BALL_GROUND_CLEARANCE-game.course.PEG_HEIGHT)<0.001,"ball sits on the club tee peg")
 		check(game.course.terrain_mesh.material_override.get_shader_parameter("tee_area")==Vector4(game.course.tee.x,game.course.tee.z,8,5),"tee visuals and lie share geometry")
 		check(is_equal_approx(-game.course.tee.z/game.YARD,Data.CLUB_TEE_ADVANCE[hole]),"tee advance matches yardage data")
 	game.hole_index=2; game.start_hole(); game.wind=Vector2.ZERO

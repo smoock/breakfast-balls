@@ -44,7 +44,11 @@ func run() -> void:
 	for face in [game.hud.font,game.hud.bold,game.hud.serif]:
 		for character in "→↵←↑↓°×—·Ⅱ–−●◯⚑":
 			check(face.has_char(character.unicode_at(0)),"bundled fonts cover UI glyph U+%04X"%character.unicode_at(0))
-	check(game.hud.serif.get_string_size("Breakfast",HORIZONTAL_ALIGNMENT_LEFT,-1,58).x<405,"web title fits clubhouse panel")
+	check(game.hud.display_font.get_font_name()=="Lobster","bundled script face available on web")
+	check(game.hud.display_font.get_string_size("Breakfast Balls",HORIZONTAL_ALIGNMENT_LEFT,-1,54).x<357,"wordmark fits beside the mascot")
+	check(game.hud.vista.get_width()>=1280 and game.hud.mascot.get_width()>=120,"clubhouse backdrop and mascot support the desktop layout")
+	for golfer in game.Data.GOLFERS:
+		check(game.hud.bold.get_string_size(golfer[0],HORIZONTAL_ALIGNMENT_LEFT,-1,15).x<=161,"name fits golfer tile")
 	check(game.hud.font.get_string_size("Club records are shared across players. Swing guidance saves here.",HORIZONTAL_ALIGNMENT_LEFT,-1,13).x<668,"web save notice fits settings panel")
 	game._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	check(game.state=="menu" and not game.focus_paused,"focus loss keeps clubhouse usable")

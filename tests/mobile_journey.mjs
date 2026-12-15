@@ -113,11 +113,41 @@ try {
     await touch('touchMove', [menuPoint(fraction)]);
   }
   await touch('touchEnd');
+  // The menu keeps scrolling after a flick. Wait for the footer row to come
+  // into view before using the published coordinates of the records button.
+  await page.waitForFunction(() => window.__breakfastBallsState.touch_targets.feedback?.[3] >= 44);
   await tap('leaderboard');
   await expectField('state', 'leaderboard');
   await tap('closeleaderboard');
   await expectField('state', 'menu');
   await rotate(portrait.width, portrait.height);
+  await tap('setup');
+  await tap('trio:1');
+  await expectField('amen_corner', true);
+  await screenshot('amen-corner');
+  await tap('golfers');
+  for (let id = 0; id < 8; id++) {
+    const tile = await target(`golfer:${id}`);
+    assert(Math.min(tile.width, tile.height) >= 44, 'starting portraits are finger-sized');
+  }
+  assert(!('golfer:8' in (await snapshot()).touch_targets));
+  await screenshot('golfers');
+  for (const id of [5, 0, 6, 0]) {
+    await tap(`golfer:${id}`);
+    await expectField('golfer', id);
+  }
+  await tap('golfer:5');
+  await expectField('golfer', 8);
+  const secret = await target('golfer:8');
+  assert(Math.min(secret.width, secret.height) >= 44, 'Bengal has a reachable portrait');
+  await screenshot('unlocked');
+  await tap('golfer:0');
+  await expectField('golfer', 0);
+  await tap('golfer:8');
+  await expectField('golfer', 8);
+  console.log('PASS secret portrait appears and stays selectable after changing golfers');
+  await tap('setup');
+  await tap('home');
   await tap('play');
   await expectField('state', 'name_entry');
   await tap('name');
@@ -127,9 +157,20 @@ try {
   await expectField('name_entry_value', 'ACE');
   await tap('confirmname');
   await expectField('state', 'aim');
+  assert.equal((await snapshot()).golfer, 8, 'Bengal reaches the tee');
+  assert.deepEqual((await snapshot()).golfer_ratings, [10,10,10,10,10]);
   assert.equal((await snapshot()).player_tags[0], 'ACE');
   await checkDock();
+  await expectField('hole_number', 11);
   await screenshot('portrait-tee');
+  await tap('more');
+  await tap('overview');
+  await expectField('overview', true);
+  await tap('more');
+  await tap('overview');
+  await expectField('overview', false);
+  assert.equal((await snapshot()).strokes, 0);
+  console.log('PASS Amen Corner tees off on 11, flyover returns without taking a stroke');
   await logRendererSample('portrait');
   await rotate(320, 568);
   await checkDock();
@@ -154,9 +195,15 @@ try {
   await page.waitForFunction(previous => window.__breakfastBallsState.aim !== previous, aimed.aim);
   await tap('map');
   await target('closemap');
+  await tap('plan');
+  await page.waitForFunction(() => window.__breakfastBallsState.planned_power > 0);
   await screenshot('portrait-map');
   await tap('closemap');
   assert.equal((await snapshot()).strokes, 0);
+  await tap('power');
+  await page.waitForFunction(() => Math.abs(window.__breakfastBallsState.planned_power - 0.5) < 0.01);
+  await tap('free');
+  await expectField('planned_power', 0);
   await tap('more');
   await tap('card');
   await expectField('state', 'scorecard');
@@ -165,10 +212,13 @@ try {
   assert.deepEqual((await snapshot()).ball, tee.ball, 'viewing the scorecard keeps the lie');
   console.log('PASS select a club, fine aim, drag the fairway and read the yardage book');
 
-  await charge();
+  const stroke = await charge();
+  await touch('touchMove', [{ x: stroke.x + 40, y: stroke.y }]);
+  await page.waitForFunction(() => window.__breakfastBallsState.path_offset > 0.3);
   await screenshot('portrait-swing');
   await touch('touchCancel');
   await expectField('swing_power', 0);
+  assert.equal((await snapshot()).path_offset, 0, 'a canceled swing resets its path');
   assert.equal((await snapshot()).strokes, 0, 'interrupted contact cancels the pending shot');
   const held = await charge();
   await touch('touchMove', [{ x: held.x, y: held.y - held.height }]);
@@ -216,13 +266,19 @@ try {
   await tap('practice');
   await expectField('practice_active', true);
   await expectField('club', 13);
+  await tap('power');
+  await page.waitForFunction(() => Math.abs(window.__breakfastBallsState.planned_power - 0.5) < 0.01);
+  await screenshot('planned-putt');
   await charge();
+  await expectField('power_ready', true);
   await touch('touchEnd');
   await expectField('state', 'flight');
   await expectField('state', 'result');
+  await screenshot('drill-result');
   await tap('continue');
   await expectField('state', 'aim');
   assert.equal((await snapshot()).strokes, 0, 'practice retry returns to a fresh shot');
+  assert(Math.abs((await snapshot()).planned_power - 0.5) < 0.01, 'power mark is kept for a retry');
   console.log('PASS landscape tee shot, continue, pause, return to clubhouse and portrait practice putt');
   assert.deepEqual(errors, [], 'browser and engine console errors');
 } catch (error) {

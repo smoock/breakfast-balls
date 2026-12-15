@@ -1,5 +1,8 @@
 extends RefCounted
 
+# A seat keeps its color even if friends picked the same golfer.
+const SEAT_COLORS=[Color("ffc76b"),Color("84cbff"),Color("ff9c91"),Color("c7b2ff")]
+
 # Shared carry scale, flight time, landing retention and animation amplitude.
 const SHOT_STYLES = [
 	{"name":"Full", "range":1.0, "hang":0.0, "landing":0.18, "swing":1.0},
@@ -28,6 +31,7 @@ const CLUBS = [
 	["Gap Wedge", "GW", 120.0, 47.0, true], ["Sand Wedge", "SW", 105.0, 51.0, true],
 	["Lob Wedge", "LW", 85.0, 57.0, true], ["Putter", "PT", 35.0, 0.0, true]
 ]
+const BENGAL := 8 # Secret golfer, after the eight starting picks.
 const GOLFERS = [
 	["Ernie Eggs", "Fairway DJ", "#e6b95c"],
 	["Thotty Scheffler", "Certified pin seeker", "#e8998d"],
@@ -36,10 +40,12 @@ const GOLFERS = [
 	["Jon Rahmlette", "Scrambling specialist", "#c7a2d5"],
 	["Bready Couples", "Smooth like butter", "#e3c9a0"],
 	["Justin Thyme", "Never late to the tee", "#87c6b7"],
-	["Bubba Waffles", "Extra syrup. Extra draw.", "#e1a376"]
+	["Bubba Waffles", "Extra syrup. Extra draw.", "#e1a376"],
+	["Bengal Benedict", "Stripes it on Sundays", "#ce2332"]
 ]
 # One shared source for native gameplay, the clubhouse and the online selector.
 # The same eight cells drive the menu, mobile portrait, HUD and 3D skin.
+const BENGAL_ART := preload("res://game/assets/portraits/bengal.png")
 const ROSTER_ART := preload("res://game/assets/portraits/tour-roster.png")
 static var _portraits := {}
 
@@ -47,15 +53,19 @@ static func portrait(identity: int) -> AtlasTexture:
 	if _portraits.has(identity):
 		return _portraits[identity]
 	var tile := AtlasTexture.new()
-	tile.atlas = ROSTER_ART
-	var size := ROSTER_ART.get_size() / Vector2(4, 2)
-	var cell := Vector2(identity % 4, identity >> 2)
-	tile.region = Rect2(cell * size, size).grow(-3)
+	if identity == BENGAL:
+		tile.atlas = BENGAL_ART
+		tile.region = Rect2(Vector2.ZERO, BENGAL_ART.get_size())
+	else:
+		tile.atlas = ROSTER_ART
+		var size := ROSTER_ART.get_size() / Vector2(4, 2)
+		var cell := Vector2(identity % 4, identity >> 2)
+		tile.region = Rect2(cell * size, size).grow(-3)
 	tile.filter_clip = true
 	_portraits[identity] = tile
 	return tile
 
-# Ratings are 1–10, higher is better; every golfer spends the same 30 points.
+# The eight starters each have 30 points. The secret golfer has all five ratings maxed.
 static var GOLFER_PROFILES: Array = JSON.parse_string(FileAccess.get_file_as_string("res://game/golfer_profiles.json"))
 const STAT_NAMES = ["Power", "Accuracy", "Touch", "Putting", "Composure"]
 const STAT_HINTS = ["Full-shot carry", "Full-swing forgiveness", "Chip & pitch forgiveness", "Putt forgiveness", "Steadier pressure timing"]
@@ -78,18 +88,15 @@ static func face_error_scale(golfer: int, club: int, style: int=0) -> float:
 static func pressure_speed(golfer: int) -> float:
 	return 1.0+(10-golfer_rating(golfer,GolferStat.COMPOSURE))*0.025
 
-# Original layouts inspired by Augusta's terrain and strategic themes, not a replica.
-# name, par, yards, dogleg metres, elevation metres, hazard style
+# Botanical names and championship yardages for the Augusta-inspired routing.
+# Each entry gives the hole name, par and yards. Layouts owns the geometry.
 const HOLES = [
-	["First Pour", 4, 445, 34, 8, 0], ["Buttered Bend", 5, 585, -108, -6, 1],
-	["Short Stack", 4, 350, -15, 5, 0], ["Morning Glory", 3, 240, 0, -4, 0],
-	["Pine & Dine", 4, 495, -48, 13, 0], ["Sunny Side", 3, 180, 0, -9, 0],
-	["The Squeeze", 4, 450, 2, 6, 0], ["Rise & Grind", 5, 570, -45, 17, 0],
-	["Last Crumb", 4, 460, -39, -10, 0], ["Downhill Diner", 4, 495, -100, -22, 0],
-	["Cold Brew", 4, 520, 34, -13, 2], ["Golden Hour", 3, 155, 0, -3, 3],
-	["Amen & Eggs", 5, 545, -112, -7, 3], ["Peach Please", 4, 440, -20, 8, 0],
-	["Second Helping", 5, 550, 8, -9, 3], ["Pink Sunday", 3, 170, 0, -3, 2],
-	["Biscuit Business", 4, 450, 0, 8, 0], ["The Check", 4, 465, 73, 15, 0]
+	["Tea Olive",4,445], ["Pink Dogwood",5,585], ["Flowering Peach",4,350],
+	["Flowering Crab Apple",3,240], ["Magnolia",4,495], ["Juniper",3,180],
+	["Pampas",4,450], ["Yellow Jasmine",5,570], ["Carolina Cherry",4,460],
+	["Camellia",4,495], ["White Dogwood",4,520], ["Golden Bell",3,155],
+	["Azalea",5,545], ["Chinese Fir",4,440], ["Firethorn",5,550],
+	["Redbud",3,170], ["Nandina",4,450], ["Holly",4,465]
 ]
 
 static func score_name(strokes: int, par: int) -> String:

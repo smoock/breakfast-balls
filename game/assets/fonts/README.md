@@ -1,11 +1,12 @@
 # Browser typography
 
-These bundled fonts retain the clubhouse's serif headings, provide clear sans-serif controls, and render all of the game's arrow and symbol characters without relying on installed system fonts. Desktop typography is unchanged. The five TTF files total 294,956 bytes (288 KiB).
+The clubhouse and online lobby use Lobster for display lettering. The other bundled fonts provide serif headings, sans-serif controls and the game's arrow and symbol characters. The six TTF files total 701,032 bytes (685 KiB).
 
 All fonts are distributed under the SIL Open Font License 1.1. Keep the accompanying license files and embedded copyright/license metadata with redistributions.
 
 | File | Source and changes | License |
 | --- | --- | --- |
+| `Lobster-Regular.ttf` | [Lobster on Google Fonts](https://github.com/google/fonts/tree/main/ofl/lobster), bundled with the game and copied to the web lobby | `Lobster-OFL.txt` |
 | `LibreBaskerville.ttf` | [Official Google Fonts source](https://github.com/google/fonts/blob/main/ofl/librebaskerville/LibreBaskerville%5Bwght%5D.ttf), unmodified variable font; weight 700 selected at runtime | `LibreBaskerville-OFL.txt` |
 | `NotoSans-Regular-Latin.ttf` | Latin and punctuation subset of [Noto Sans Regular](https://github.com/notofonts/noto-fonts/blob/main/hinted/ttf/NotoSans/NotoSans-Regular.ttf) | `NotoSans-OFL.txt` |
 | `NotoSans-Bold-Latin.ttf` | Latin and punctuation subset of [Noto Sans Bold](https://github.com/notofonts/noto-fonts/blob/main/hinted/ttf/NotoSans/NotoSans-Bold.ttf) | `NotoSans-OFL.txt` |
