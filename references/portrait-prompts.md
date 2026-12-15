@@ -1,5 +1,35 @@
 # Breakfast Balls portrait generation
 
+## Tour roster
+
+The current eight golfers use [one shared 4 × 2 atlas](../game/assets/portraits/tour-roster.png) for the menu, score display and Blender face materials. This is original, generated artwork for the fictional roster. Ernie Eggs takes his visual cues from Ernie Els. The older first-slot portrait depicted the previous character, Tommy Beatswood.
+
+The built-in ImageGen tool produced the opaque sheet as one static image. The delivered size is 1,774 × 887 pixels. The meshes use landmarks measured on this image. Update the registration in `tools/golfer_heads.py` if the artwork changes.
+
+### Generation prompt
+
+```text
+Create ONE high-resolution 2:1 landscape character portrait texture atlas, 3840x1920 if possible. EXACT 4 columns x 2 rows of eight equal, precisely aligned square bust portraits edge-to-edge. For the static illustrated roster of Breakfast Balls, a premium, warm, gently humorous golfing game. No typography. In every square a single adult male golfer, facing camera PERFECTLY straight on at eye level like a registration photo, slightly smiling, ears both equally visible, chin level, eyes open, nose on axis, identical framing and scale. Show complete head with ivory golf cap, all of cap inside frame with a little breathing space above, both ears, neck, collar and top of shoulders, crop at upper chest. Face large and clear, in every tile. All wear the SAME plain cream unbranded curved-bill six-panel baseball golf cap. All backgrounds identical flat dark forest green #153d33 without any objects. No grid lines or borders. No words, numbers, logos or accessories anywhere.
+
+Very high-end near-photorealistic 3D character portraiture with a restrained illustration finish. Aim for a beautifully observed likeness to each named golfer with true human proportions, individual facial structure, lively nuanced eyes, believable age, skin texture, wrinkles, natural hair, highly tactile piqué golf shirts. Frontal even softbox lighting, softly filled shadows, NO deep shadow under the cap, sharp focus on all faces. Warm natural colors. No big cartoon features, no caricature distortion, no glamour retouching or plastic skin.
+
+TOP ROW left to right:
+1. Ernie Els, in his early 50s, large broad square face, slightly hooded eyes, light ash blond and greying hair, relaxed smile, clean shaven, golden mustard polo.
+2. Scottie Scheffler, thick dark eyebrows, prominent nose, dark curly hair and characteristic close-cut dark beard, salmon pink polo.
+3. Rory McIlroy, compact rounded face, dark chocolate brown curls, Irish freckles, distinct gentle confident crooked grin, clean-shaven, powder blue polo.
+4. Collin Morikawa, short neat black hair, youthful cheekbones, distinctive broad warm toothy smile, sage green polo.
+BOTTOM ROW left to right:
+5. Jon Rahm, broad stocky face, short dark hair, dense neatly groomed full black beard, lavender polo.
+6. Fred Couples, in his early 60s, tousled wavy silver hair, tanned skin, relaxed charming smile with visible crow's feet and natural age lines, clean-shaven, sand beige polo.
+7. Justin Thomas, lean youthful oval face, light sandy brown hair, light stubble, fine defined eyebrows, slight smile, teal polo.
+8. Bubba Watson, long narrow angular face and chin, prominent nose, wavy shaggy dark brown hair curling out either side from under his cap, clean-shaven, burnt orange polo.
+Make sure these are EIGHT distinct people with the correct shirt colors and cap style, exactly two rows of four square close-ups.
+```
+
+## Original portrait references
+
+The earlier individual portraits remain available in the checkout. The current game export excludes them.
+
 Generated with the built-in image tool. These portraits guide matching 3D character traits; they are not photographs or endorsements. The professional inspirations are Tommy Fleetwood, Scottie Scheffler, Rory McIlroy, Collin Morikawa, Jon Rahm, Fred Couples, Justin Thomas and Bubba Watson, respectively.
 
 ## golfer-0.png

@@ -10,9 +10,12 @@ func check(ok: bool,label: String) -> void:
 	if not ok: failures+=1; printerr("FAIL: "+label)
 
 func run() -> void:
-	var game=Main.new(); root.add_child(game)
+	var game=Main.new()
+	game.sound_enabled=false
+	game.records_enabled=false
+	root.add_child(game)
 	game.set_process(false); game.set_physics_process(false)
-	game.sound_enabled=false; game.records_enabled=false; game.mode=0
+	game.mode=0
 	game.round_length=18; game.player_count=1; game.start_round()
 	var max_jump: float=0.0
 	for hole in range(18):
@@ -66,9 +69,9 @@ func run() -> void:
 				check(upper>0.40 and upper<0.45 and forearm>0.37 and forearm<0.43,"skinned arm stays within its anatomical reach")
 		game._pose_swing(0)
 		check(game.swing_parts[7].global_position.distance_to(game.ball.global_position)<0.001,"impact stays on ball for every heading")
-	for club in [0,7,13]:
+	for club in game.Data.CLUBS.size():
 		game.select_club(club)
-		var clubhead: MeshInstance3D=game.golfer.clubheads[game.golfer.club_family(club)]
+		var clubhead: MeshInstance3D=game.golfer.clubheads[club]
 		var face_position: Vector3=clubhead.to_global(Vector3(clubhead.get_aabb().position.x,0,0))
 		check(clubhead.visible and absf(face_position.distance_to(game.ball.global_position)-game.ball.mesh.radius)<0.001,"selected clubface meets the back of the ball")
 	var peg: MeshInstance3D=game.course.get_node("TeePeg")

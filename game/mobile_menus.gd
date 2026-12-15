@@ -2,6 +2,7 @@ extends Control
 ## Phone clubhouse and between-shot screens. The scroll area leaves the primary
 ## action reachable on short landscape screens and when the keyboard is open.
 const Data = preload("res://game/data.gd")
+const GolferPortrait = preload("res://game/golfer_portrait.gd")
 const Donations = preload("res://game/donations.gd")
 const INK := Color("#173d33")
 const CARD := Color("#214a3c")
@@ -235,10 +236,7 @@ func _golfers() -> void:
 	var selected: int = game.roster[game.active_slot]
 	var profile: Dictionary = Data.GOLFER_PROFILES[selected]
 	var hero := _row()
-	var portrait := TextureRect.new()
-	portrait.texture = load("res://game/assets/portraits/golfer-%d.png" % selected)
-	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	var portrait := GolferPortrait.new(selected)
 	portrait.custom_minimum_size = Vector2(76, 76)
 	hero.add_child(portrait)
 	var bio := VBoxContainer.new()

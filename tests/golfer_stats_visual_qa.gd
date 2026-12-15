@@ -30,7 +30,10 @@ func capture(label: String) -> void:
 	print("STATS_CAPTURE "+label)
 
 func run() -> void:
-	game=Main.new(); game.sound_enabled=false; root.add_child(game)
+	game=Main.new()
+	game.sound_enabled=false
+	game.leaderboard_path=OS.get_cache_dir().path_join("breakfast-golfer-visual-records.json")
+	root.add_child(game)
 	game.records_enabled=false; game.set_process(false); game.set_physics_process(false)
 	await click_action("players:4")
 	for golfer in range(8):

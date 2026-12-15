@@ -90,11 +90,12 @@ def build(args):
         shell = (ROOT / "web/shell.html").read_text()
         shell = shell.replace("<!--GOLFER_PROFILES-->", '<script type="application/json" id="golfer-profiles">' + json.dumps(profiles).replace("<", "\\u003c") + '</script>')
         (stage / "web/shell.html").write_text(shell)
-        # Only staged imports are resized; retained source art and native exports are unchanged.
-        # 512 px is >2x the largest in-game portrait and cuts browser transfer/memory costs.
-        for portrait in (stage / "game/assets/portraits").glob("*.png"):
-            settings = Path(str(portrait) + ".import")
-            settings.write_text('[remap]\nimporter="texture"\ntype="CompressedTexture2D"\n\n[params]\ncompress/mode=0\nprocess/size_limit=512\n')
+        # One 4 x 2 sheet serves both the menus and the UV-mapped Blender
+        # heads. Retain its resolution and mipmaps on phones. Compress only
+        # the temporary web import, keeping the original art lossless.
+        settings = stage / "game/assets/portraits/tour-roster.png.import"
+        settings.write_text(settings.read_text().replace("compress/mode=0", "compress/mode=1")
+                            .replace("compress/lossy_quality=0.7", "compress/lossy_quality=0.93"))
         run_godot(binary, stage, "--editor", "--import")
         destination = stage / ".godot" / "web-output"
         destination.mkdir()

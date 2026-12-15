@@ -12,8 +12,8 @@ func run() -> void:
 		printerr("MISSING GOLFER SKIN"); failures+=1
 	var has_complexion:=false
 	for surface in face.mesh.get_surface_count():
-		var material: StandardMaterial3D=face.get_active_material(surface)
-		if material.resource_name=="Complexion" and material.albedo_texture!=null:
+		var material := face.get_active_material(surface) as ShaderMaterial
+		if material and material.resource_name == "Complexion" and material.get_shader_parameter("roster_art") == game.Data.ROSTER_ART:
 			has_complexion=true
 	if not has_complexion:
 		printerr("MISSING GOLFER COMPLEXIONS"); failures+=1
@@ -52,8 +52,9 @@ func run() -> void:
 	if not (turf.get_shader_parameter("turf_grain") is Texture2D and turf.get_shader_parameter("canopy_map") is Texture2D):
 		printerr("MISSING TURF DETAIL")
 		failures += 1
-	for i in range(8):
-		if load("res://game/assets/portraits/golfer-%d.png"%i)==null:
+	for i in game.Data.GOLFERS.size():
+		var portrait: AtlasTexture = game.Data.portrait(i)
+		if not Rect2(Vector2.ZERO, portrait.atlas.get_size()).encloses(portrait.region):
 			printerr("MISSING PORTRAIT: %d"%i); failures+=1
 	game.sound_enabled=true; game._start_music()
 	if game.music.stream==null or not game.music.playing:
