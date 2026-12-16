@@ -1,4 +1,5 @@
 import { roomRecordEvents } from './leaderboard.mjs';
+import { courseFor } from './courses.mjs';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const ROOM_TTL_SECONDS = 24 * 60 * 60;
@@ -110,10 +111,13 @@ export function normalizeIdentity(name, golfer) {
 
 export function normalizeConfig(config) {
   if (!object(config) || !integer(config.mode, 0, 2) || ![3, 9, 18].includes(config.holes)
+      || !courseFor(config.course_id) || (config.trio !== undefined && typeof config.trio !== 'boolean')
       || !integer(config.nine, 0, 1) || !integer(config.tees, 0, 1)) {
     fail(400, 'invalid_config', 'Choose valid round settings.');
   }
   return { mode: config.mode, holes: config.mode === 2 ? 3 : config.holes,
+    ...(config.course_id && { course_id: config.course_id }),
+    ...(config.trio && config.mode !== 2 && config.holes === 3 && { trio: true }),
     nine: config.nine, tees: config.mode === 2 ? 0 : config.tees };
 }
 
@@ -154,20 +158,25 @@ export function validateSnapshot(snapshot, room) {
   validateJSON(snapshot);
   if (Buffer.byteLength(JSON.stringify(snapshot)) > 64 * 1024) fail(413, 'snapshot_too_large', 'Game snapshot is too large.');
   const count = room.seats.length;
+  const course = courseFor(room.config.course_id);
   if (snapshot.schema_version !== 1 || !STATES.has(snapshot.state)
+      || !course || courseFor(snapshot.course_id) !== course
+      || (snapshot.trio === undefined ? false : snapshot.trio) !== !!room.config.trio
       || snapshot.player_count !== count || !integer(snapshot.player_index, 0, count - 1)
       || snapshot.mode !== room.config.mode || snapshot.round_tees !== room.config.tees
       || snapshot.nine_side !== room.config.nine
       || snapshot.round_length !== room.config.holes
       || !Array.isArray(snapshot.players) || snapshot.players.length !== count
       || !Array.isArray(snapshot.round_holes) || snapshot.round_holes.length !== room.config.holes
-      || new Set(snapshot.round_holes).size !== room.config.holes
+      || (room.config.mode !== 2 && new Set(snapshot.round_holes).size !== room.config.holes)
       || !snapshot.round_holes.every(h => integer(h, 0, 17))
       || !integer(snapshot.round_position, 0, room.config.holes - 1)
       || snapshot.hole_index !== snapshot.round_holes[snapshot.round_position]) {
     fail(400, 'invalid_snapshot', 'The game snapshot does not match this room.');
   }
-  const expectedHoles = room.config.mode === 2 ? [5, 11, 15]
+  // The Old Course has two par threes, so its three-pin challenge revisits
+  // one green with a second pin. Only the exact catalog route may repeat.
+  const expectedHoles = room.config.mode === 2 ? course.challenge : room.config.trio ? course.trio
     : room.config.holes === 9 ? Array.from({ length: 9 }, (_, i) => i + room.config.nine * 9)
       : room.config.holes === 18 ? Array.from({ length: 18 }, (_, i) => i) : null;
   if (expectedHoles && !same(snapshot.round_holes, expectedHoles)) {

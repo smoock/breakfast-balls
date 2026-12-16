@@ -143,6 +143,33 @@ func check_short_strokes() -> void:
 				host._physics_process(1.0/60); guest._physics_process(1.0/60)
 			check(is_equal_approx(extent,host.stroke_extent) and is_equal_approx(extent,guest.stroke_extent),"stroke size stays fixed after impact as the ball slows")
 
+func check_courses() -> void:
+	host.select_course(5); host.amen_corner=true
+	guest.select_course(2); guest.amen_corner=false
+	var start: Dictionary={"type":"start","seat":0,"seats":[{"name":"ALPHA","golfer":1},{"name":"BRAVO","golfer":7}],
+		"config":{"mode":2,"holes":3,"nine":0,"tees":0,"course_id":"st_andrews"}}
+	host.online.receive(wire(start))
+	var first:=commit(host,guest,host_messages)
+	check(first.snapshot.course_id=="st_andrews" and host.course_index==1 and guest.course_index==1 and same_round(),"both clients load the room course independently of their local choices")
+	check(guest.round_holes==[7,10,7] and not host.amen_corner,"Old Course challenge uses its two par threes")
+	var opening: Vector3=host.course.pin
+	# Reconnect directly to the final pin after missing the intervening hole.
+	host.round_position=2; host.start_hole()
+	guest.online.apply_snapshot(host.online.snapshot())
+	check(host.course.pin!=opening and guest.course.pin==host.course.pin and same_round(),"reconnecting on the same green rebuilds the alternate pin")
+	var bad: Dictionary=first.snapshot.duplicate(true)
+	bad.course_id="unknown"
+	check(not Online.valid_snapshot(bad),"unknown course rejected")
+	bad.course_id="st_andrews"; bad.round_holes[1]=7
+	check(not Online.valid_snapshot(bad),"wrong challenge order rejected")
+	host.online.leave(); guest.online.leave()
+	check(host.course_index==5 and host.amen_corner and guest.course_index==2 and not guest.amen_corner,"leaving restores each player's course and route")
+	start.config={"mode":1,"holes":3,"nine":0,"tees":1,"course_id":"sawgrass","trio":true}
+	host.online.receive(wire(start))
+	var featured:=commit(host,guest,host_messages)
+	check(featured.snapshot.trio and guest.course_index==4 and guest.round_holes==[15,16,17] and guest.round_tees==1 and same_round(),"featured route and club tees survive a skins round handoff")
+	host.online.leave(); guest.online.leave()
+
 func run() -> void:
 	host=build_game(); guest=build_game()
 	host.online.outbound.connect(func(payload: String): host_messages.append(JSON.parse_string(payload)))
@@ -260,6 +287,7 @@ func run() -> void:
 	host.online.receive(wire({"type":"leave"})); guest.online.receive(wire({"type":"leave"}))
 	check(not host.online.active and host.records_enabled and host.state=="menu" and not guest.online.active,"leave restores local records and clubhouse")
 	check(host.ball.material_override.albedo_color.is_equal_approx(host.BALL_COLOR) and not host.parked_balls.any(func(other): return other.visible),"leave restores the offline ball and hides online markers")
+	check_courses()
 	host.start_practice(); host.shoot(0.3)
 	check(host.practice_active and host.state=="flight" and host_messages.is_empty(),"offline practice remains playable after leaving")
 	host.free(); guest.free()

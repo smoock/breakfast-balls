@@ -21,6 +21,8 @@ var display_font: Font = preload("res://game/assets/fonts/Lobster-Regular.ttf")
 var mascot: Texture2D = preload("res://game/assets/mascot.webp")
 var vista: Texture2D = preload("res://game/assets/landscape/clubhouse.webp")
 var clubhouse: RefCounted
+const CoursePicker = preload("res://game/course_picker.gd")
+var course_picker: CoursePicker
 var buttons: Array=[]
 # An egg-and-thyme sandwich: Bready, Ernie, Justin, Ernie, Bready.
 const BENGAL_CODE := [5,0,6,0,5]
@@ -43,6 +45,7 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	yardage_book.attach(self)
+	course_picker = CoursePicker.new(self)
 	clubhouse = preload("res://game/clubhouse.gd").new(self)
 	mobile_play = MobilePlay.new(self)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -146,6 +149,8 @@ func touch_targets() -> Dictionary:
 	return result
 
 func _process(_delta: float) -> void:
+	if course_picker.preview >= 0 and (game.state != "menu" or game.online.active):
+		course_picker.close()
 	# Fixed logical-size windows can resize without changing the viewport rect.
 	if get_window().size != last_window_size: _update_mobile_view()
 	if mobile_layout:
@@ -154,7 +159,7 @@ func _process(_delta: float) -> void:
 		if view != last_mobile_state:
 			mobile_play.cancel_input()
 			last_mobile_state = view
-	var show_donate: bool=not mobile_layout and game!=null and Donations.eligible(game)
+	var show_donate: bool=not mobile_layout and course_picker.preview < 0 and game!=null and Donations.eligible(game)
 	donate_button.visible=show_donate
 	if not Donations.eligible(game): donation_message=""
 	var on_home: bool=game!=null and game.state=="menu"
@@ -241,7 +246,8 @@ func wordmark(at: Vector2, pixels: int) -> void:
 
 func button(r: Rect2,s: String,action: String,selected: bool=false,primary: bool=false) -> void:
 	var hover: bool=r.has_point(get_local_mouse_position())
-	var face := CREAM if selected and game.state=="menu" and not game.settings_open else GOLD if primary or selected else Color("11674f") if hover else Color("145744")
+	var on_home: bool = game.state=="menu" and not game.settings_open and course_picker.preview < 0
+	var face := CREAM if selected and on_home else GOLD if primary or selected else Color("11674f") if hover else Color("145744")
 	var line := Color("fff7bf") if primary or selected else Color("b4ddbe") if hover else Color("4b8670")
 	var pressed := hover and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	var box := Rect2(r.position+Vector2(0,2 if pressed else 0),r.size)
@@ -258,6 +264,9 @@ func _draw() -> void:
 	buttons.clear()
 	if mobile_layout:
 		if not mobile_menus.visible: mobile_play.draw_hud()
+		return
+	if game.state == "menu" and course_picker.preview >= 0:
+		course_picker.paint()
 		return
 	if reading_book and not _can_read_book(): reading_book=false
 	if reading_book:
@@ -299,9 +308,10 @@ func _settings() -> void:
 	if game.mode==2:
 		text(Vector2(306,336),"Pin Challenge always uses championship tees.",16,INK)
 	else:
-		button(Rect2(306,310,328,40),"Championship","tees:0",game.tees==0)
-		button(Rect2(646,310,328,40),"Club tees","tees:1",game.tees==1)
-	text(Vector2(306,375),"Club tees shorten holes 3, 5, 7 & 14. Each setup has its own record book.",13,Color("647454"))
+		for i in 2:
+			var label := "%s · %s" % [course_picker.tee_label(game.course_index,i), course_picker.distances[game.course_index][i]]
+			button(Rect2(306+i*340,310,328,40),label,"tees:%d" % i,game.tees==i)
+	text(Vector2(306,375),"%s · Each tee has its own record book." % Data.COURSES[game.course_index].name,13,Color("647454"))
 	draw_line(Vector2(306,397),Vector2(974,397),Color("d4d0ba"),1)
 	text(Vector2(306,430),"SOUND",12,INK,bold)
 	button(Rect2(720,407,254,40),"Sound: "+("on" if game.sound_enabled else "off"),"sound",game.sound_enabled)
@@ -391,10 +401,10 @@ func _leaderboard() -> void:
 	buttons.clear()
 	draw_rect(Rect2(0,0,1280,800),Color(0.02,0.08,0.05,0.72))
 	panel(Rect2(325,132,630,536),CREAM,18)
-	center(Rect2(355,169,570,30),"THE MAGNOLIA PINES RECORD BOOK",12,Color("647454"),bold)
+	center(Rect2(355,169,570,30),"%s  ·  CLUB RECORDS" % Data.COURSES[game.course_index].name.to_upper(),12,Color("647454"),bold)
 	center(Rect2(355,199,570,32),"Club legends live here.",28,INK,serif)
-	button(Rect2(394,239,240,28),"Championship","recordtees:0",game.record_tees==0)
-	button(Rect2(646,239,240,28),"Club tees","recordtees:1",game.record_tees==1)
+	for i in 2:
+		button(Rect2(394+i*252,239,240,28),course_picker.tee_label(game.course_index,i),"recordtees:%d" % i,game.record_tees==i)
 	draw_line(Vector2(378,273),Vector2(902,273),Color("c9c5ad"),1)
 	_record_line(304,"HOLES IN ONE","hole_in_ones"," total")
 	_record_line(354,"LONGEST DRIVE","longest_drive"," yd")
@@ -430,19 +440,25 @@ func portrait(at: Vector2, radius: float, identity: int, rim: Color, canvas: Can
 func _game_hud() -> void:
 	# Keep the shooter's layout stable while the server saves a swing.
 	var watching: bool=game.online.active and not game.online.owns_turn()
-	var h: Array=Data.HOLES[game.hole_index]
+	var h: Array=Data.holes(game.course_index)[game.hole_index]
 	plate(Rect2(24,22,1232,77),Color("032f26"),26,Color("d5ad57"),4)
 	draw_texture_rect(mascot,Rect2(33,29,63,63),false)
 	wordmark(Vector2(99,60),26)
-	text(Vector2(102,82),"MAGNOLIA PINES",11,GOLD,bold)
+	var course_name: String = Data.COURSES[game.course_index].name.to_upper()
+	text(Vector2(102,82),course_name,10 if bold.get_string_size(course_name,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x>165 else 11,GOLD,bold)
 	for x in [275,488,604,845]:
 		draw_line(Vector2(x,41),Vector2(x,80),Color("477360"),1)
 	text(Vector2(295,53),"PRACTICE · 1 / 2 / 3" if game.practice_active else "HOLE %02d · %d/%d"%[game.hole_index+1,game.round_position+1,game.round_length],14,GOLD,bold)
-	text(Vector2(295,79),["24-foot putt","22-yard chip","55-yard pitch"][game.practice_station] if game.practice_active else h[0],17 if h[0].length()>17 else 19,CREAM,bold)
+	var title: String = ["24-foot putt","22-yard chip","55-yard pitch"][game.practice_station] if game.practice_active else h[0]
+	var pixels := 19
+	while pixels > 12 and bold.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x > 180: pixels -= 1
+	text(Vector2(295,79),title,pixels,CREAM,bold)
 	text(Vector2(505,53),"CALM" if game.practice_active else "PAR %d"%h[1],17,CREAM,bold)
-	text(Vector2(505,77),"NO WIND" if game.practice_active else "%d YARDS"%Data.hole_yards(game.hole_index,game.round_tees),12,MUTED)
+	text(Vector2(505,77),"NO WIND" if game.practice_active else "%d YARDS"%Data.hole_yards(game.hole_index,game.round_tees,game.course_index),12,MUTED)
 	text(Vector2(629,53),"STREAK %d  ·  BEST %d"%[game.drills.streak,game.drills.best_streak] if game.practice_active else "CLOSEST TO PIN" if game.mode==2 else "STROKE PLAY" if game.mode==0 else "SKINS · POT %d"%game.skin_pot,14,GOLD,bold)
-	text(Vector2(629,78),"R RETRY · 1/2/3 STATION" if game.practice_active else game.tee_name(game.round_tees).to_upper()+(" · REMOTE" if game.remote_timing_enabled else ""),12,MUTED)
+	var tee: String = course_picker.tee_label(game.course_index,game.round_tees).to_upper()
+	if game.remote_timing_enabled: tee = Data.COURSES[game.course_index].tees[game.round_tees].to_upper()+" TEES · REMOTE"
+	text(Vector2(629,78),"R RETRY · 1/2/3 STATION" if game.practice_active else tee,12,MUTED)
 	if game.online.active:
 		plate(Rect2(866,40,105,39),Color("104f3d"),19,Color("508462"))
 		var status: String="SYNCING…" if game.online.pending else "WATCHING" if watching else "YOUR TURN"
@@ -893,10 +909,10 @@ func _scorecard() -> void:
 	buttons.clear()
 	draw_rect(Rect2(0,0,1280,800),Color(0.02,0.08,0.05,0.64))
 	plate(Rect2(95,100,1090,628 if game.state=="finished" else 565),CREAM,26,GOLD,6)
-	text(Vector2(130,148),"THE CLUBHOUSE" if game.state=="finished" else "THE SCORECARD",12,Color("647454"),bold)
+	text(Vector2(130,148),Data.COURSES[game.course_index].name.to_upper(),12,Color("647454"),bold)
 	text(Vector2(130,194),"Final results" if game.state=="finished" else "Your scorecard",41,INK,display_font)
 	draw_texture_rect(mascot,Rect2(1047,113,90,90),false)
-	text(Vector2(755,183),game.tee_name(game.round_tees).to_upper()+" / "+("STROKE" if game.mode==0 else "SKINS"),13,INK,bold)
+	draw_string(bold,Vector2(565,183),course_picker.tee_label(game.course_index,game.round_tees).to_upper()+" / "+("STROKE" if game.mode==0 else "SKINS"),HORIZONTAL_ALIGNMENT_RIGHT,465,13,INK)
 	var cell: float=43.0
 	var startx: float=329.0
 	panel(Rect2(122,219,1038,37),INK,5)
@@ -910,7 +926,8 @@ func _scorecard() -> void:
 		text(Vector2(139,row_y+18),["YARDS","PAR","HANDICAP"][row],12,Color("6d795f"),bold)
 		for i in range(game.round_holes.size()):
 			var hole: int=game.round_holes[i]
-			var value: int=Data.hole_yards(hole,game.round_tees) if row==0 else Data.HOLES[hole][1] if row==1 else Data.HOLE_HANDICAPS[hole]
+			var data: Array = Data.holes(game.course_index)[hole]
+			var value: int=Data.hole_yards(hole,game.round_tees,game.course_index) if row==0 else data[1] if row==1 else data[4]
 			center(Rect2(startx+i*cell,row_y,cell,26),str(value),12,Color("6d795f"))
 			if row==0: total_yards+=value
 			elif row==1: total_par+=value
@@ -926,7 +943,7 @@ func _scorecard() -> void:
 			if i<game.players[pi].scores.size():
 				var score: int=game.players[pi].scores[i]
 				value=str(score); c=INK
-				_score_mark(Vector2(startx+i*cell+cell/2,y+19),score-Data.HOLES[game.round_holes[i]][1])
+				_score_mark(Vector2(startx+i*cell+cell/2,y+19),score-Data.holes(game.course_index)[game.round_holes[i]][1])
 			center(Rect2(startx+i*cell,y,cell,37),value,13,c,bold)
 		center(Rect2(1103,y,57,37),str(game.total_score(pi)),16,INK,bold)
 		if game.mode==1: text(Vector2(145,y+38),"%d skins"%game.players[pi].skins,9,Color("647454"))
@@ -955,19 +972,23 @@ func _challenge_scorecard() -> void:
 	draw_rect(Rect2(0,0,1280,800),Color(0.02,0.08,0.05,0.64))
 	plate(Rect2(95,106,1090,622 if game.state=="finished" else 559),CREAM,26,GOLD,6)
 	draw_texture_rect(mascot,Rect2(1031,124,105,105),false)
-	text(Vector2(130,149),"DINER SPECIAL · FINAL RESULTS" if game.state=="finished" else "DINER SPECIAL · THE SCORECARD",12,Color("647454"),bold)
+	text(Vector2(130,149),Data.COURSES[game.course_index].name.to_upper()+(" · FINAL RESULTS" if game.state=="finished" else " · THE SCORECARD"),12,Color("647454"),bold)
 	text(Vector2(130,195),"Closest to pin",43,INK,display_font)
+	draw_string(bold,Vector2(545,183),course_picker.tee_label(game.course_index,game.round_tees).to_upper(),HORIZONTAL_ALIGNMENT_RIGHT,465,13,INK)
 	text(Vector2(130,225),"100 points minus feet from the cup (rounded up) · Missed green: 0",14,Color("647454"))
 	panel(Rect2(122,243,1038,38),INK,5)
 	text(Vector2(139,268),"GOLFER",12,CREAM,bold)
-	for i in range(3): center(Rect2(477+i*170,243,160,38),"HOLE %d"%(game.round_holes[i]+1),13,CREAM,bold)
+	for i in range(3):
+		var label := "HOLE %d" % (game.round_holes[i]+1)
+		if game.round_holes.find(game.round_holes[i]) != i: label += " · PIN 2"
+		center(Rect2(477+i*170,243,160,38),label,13,CREAM,bold)
 	center(Rect2(1003,243,145,38),"TOTAL / 300",12,GOLD,bold)
 	text(Vector2(139,299),"YARDS",12,Color("6d795f"),bold)
 	text(Vector2(139,323),"HANDICAP",12,Color("6d795f"),bold)
 	for i in range(3):
 		var hole: int=game.round_holes[i]
-		center(Rect2(477+i*170,281,160,24),str(Data.hole_yards(hole,game.round_tees)),12,Color("6d795f"))
-		center(Rect2(477+i*170,305,160,24),str(Data.HOLE_HANDICAPS[hole]),12,Color("6d795f"))
+		center(Rect2(477+i*170,281,160,24),str(Data.hole_yards(hole,game.round_tees,game.course_index)),12,Color("6d795f"))
+		center(Rect2(477+i*170,305,160,24),str(Data.holes(game.course_index)[hole][4]),12,Color("6d795f"))
 	for pi in range(game.players.size()):
 		var p: Dictionary=game.players[pi]
 		var y: float=336+pi*47
@@ -1040,6 +1061,10 @@ func _can_read_book() -> bool:
 
 func _input(event: InputEvent) -> void:
 	if game.player_feedback!=null and game.player_feedback.visible: return
+	if course_picker.preview >= 0 and game.state == "menu" and event is InputEventKey:
+		if event.pressed and not event.echo: course_picker.handle_key(event.keycode)
+		get_viewport().set_input_as_handled()
+		return
 	if mobile_layout:
 		if not mobile_menus.visible and mobile_play.handle_input(event):
 			get_viewport().set_input_as_handled()
@@ -1107,6 +1132,8 @@ func _action(action: String) -> void:
 			if not parts[0] in turn_actions or not game.can_control_turn(): return
 	if parts[0]!="golfer": reset_golfer_picks()
 	match parts[0]:
+		"courses", "course", "coursetees", "choosecourse", "closecourses":
+			course_picker.action(parts[0], value)
 		"feedback": game.player_feedback.open_form()
 		"settings":
 			if game.state=="menu": game.settings_open=true

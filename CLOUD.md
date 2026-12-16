@@ -40,6 +40,7 @@ node tools/serve_online.mjs --port 8060
 # Actual browser journeys against that preview.
 export BROWSER_CHANNEL=chromium WEB_URL=http://127.0.0.1:8060
 npm run test:web
+npm run test:courses
 npm run test:mobile
 npm run test:online:browser
 ```

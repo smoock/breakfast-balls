@@ -18,12 +18,13 @@ LOBBY_PORTRAITS = tuple(
     f"golfer-{i}.webp" for i, _ in enumerate(json.loads((ROOT / "game/golfer_profiles.json").read_text()))
 )
 LOBBY_FONT = "Lobster-Regular.ttf"
+MAPPED_COURSES = tuple(course["id"] for course in json.loads((ROOT / "game/courses.json").read_text()))
 GENERATED_NAMES = {
     "index.html", "index.js", "index.wasm", "index.pck", "index.png", "index.icon.png",
     "index.apple-touch-icon.png", "index.audio.worklet.js", "index.audio.position.worklet.js",
     "index.service.worker.js", "index.offline.html", "index.manifest.json",
     "build-info.json", "third-party-notices.txt", ".nojekyll", *SPLASH_ART, *WEB_ASSETS,
-    LOBBY_FONT, *LOBBY_PORTRAITS,
+    LOBBY_FONT, *LOBBY_PORTRAITS, "course-data.zip", *(f"course-{name}.png" for name in MAPPED_COURSES),
     "feedback-admin.html", "feedback-admin.css", "feedback-admin.js", "feedback-sw.js",
     "feedback.webmanifest", "feedback-icon.svg", "feedback-icon.png",
 }
@@ -67,6 +68,19 @@ def stage_texture(path, size, *, mipmaps=False):
     )
 
 
+def stage_course_data(directory, destination):
+    # Downloadable ODbL geometry, separate from the game pack. Use a fixed ZIP
+    # timestamp so identical geometry produces identical manifest hashes.
+    with zipfile.ZipFile(destination / "course-data.zip", "w") as archive:
+        files = [name + suffix for name in MAPPED_COURSES for suffix in (".json", "_context.png")]
+        for filename in ["README.md", *files]:
+            archive.writestr(zipfile.ZipInfo(filename), (directory / filename).read_bytes(),
+                             compress_type=zipfile.ZIP_DEFLATED)
+    # The online lobby only fetches a preview when someone opens the map.
+    for name in MAPPED_COURSES:
+        shutil.copy2(directory / f"{name}.png", destination / f"course-{name}.png")
+
+
 def build(args):
     global ROOT
     if getattr(args, "root", None):
@@ -104,11 +118,14 @@ def build(args):
         project_file.write_text("".join(line for line in project_file.read_text().splitlines(keepends=True)
                                         if not line.startswith("boot_splash/image=")))
         (stage / "web").mkdir()
-        # Embed the same ratings that the game loads; the lobby never maintains
-        # a second set of character stats or waits for the engine to download.
-        profiles = json.loads((ROOT / "game/golfer_profiles.json").read_text())
+        # The pre-game lobby reads the game's own ratings and scorecards
+        # before the engine downloads.
         shell = (ROOT / "web/shell.html").read_text()
-        shell = shell.replace("<!--GOLFER_PROFILES-->", '<script type="application/json" id="golfer-profiles">' + json.dumps(profiles).replace("<", "\\u003c") + '</script>')
+        for name in ("golfer_profiles", "courses"):
+            data = json.loads((ROOT / f"game/{name}.json").read_text())
+            content = json.dumps(data, separators=(",", ":")).replace("<", "\\u003c")
+            element = f'<script type="application/json" id="{name.replace("_", "-")}">{content}</script>'
+            shell = shell.replace(f"<!--{name.upper()}-->", element)
         (stage / "web/shell.html").write_text(shell)
         assets = stage / "game/assets"
         stage_texture(assets / "landscape/clubhouse.webp", 1440)
@@ -138,6 +155,7 @@ def build(args):
         (destination / ".nojekyll").touch()
         for name in WEB_ASSETS:
             shutil.copy2(ROOT / "web" / name, destination / name)
+        stage_course_data(stage / "game/courses", destination)
         for name in ("feedback-admin.html", "feedback-admin.css", "feedback-admin.js", "feedback-sw.js", "feedback.webmanifest", "feedback-icon.svg"):
             shutil.copy2(ROOT / "web" / name, destination / name)
         shutil.copy2(ROOT / "game/assets/breakfast-balls-icon.png", destination / "feedback-icon.png")

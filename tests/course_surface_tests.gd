@@ -22,29 +22,21 @@ func run() -> void:
 		game.hole_index=hole; game.round_position=hole; game.start_hole()
 		var course: Node3D=game.course
 		check(course.terrain_mesh.mesh.get_surface_count()==1,"hole %d uses a continuous surface"%[hole+1])
-		check(course.bunkers.size()<=8 and course.ponds.size()<=24,"all hazards fit material uniforms")
-		for i in range(1,course.creek_points.size()):
-			for sample in range(11):
-				var p: Vector2=course.creek_points[i-1].lerp(course.creek_points[i],sample/10.0)
-				check(course.terrain_lie_at(Vector3(p.x,0,p.y))=="WATER","creek remains water between authored control points")
-		if hole==15:
-			var bunker: Vector4=course.bunkers[1]
-			for sample in range(64):
-				var a: float=TAU*sample/64.0
-				var rim: Vector2 = course.bunker_point(bunker,Vector2.from_angle(a))
-				var p:=Vector3(rim.x,0,rim.y)
-				check(course.lie_at(p)!="WATER","hole 16 greenside bunker stays inland of lake")
-		for e in course.bunkers+course.ponds:
-			for sample in range(64):
-				var a: float=TAU*sample/64.0
-				var p:=Vector2(e.x+cos(a)*e.z,e.y+sin(a)*e.w)
-				if e in course.bunkers:
-					p=course.bunker_point(e,Vector2.from_angle(a))
-					check(absf(course.bunker_radius(p,e)-1.0)<0.001,"sculpted sand rim matches physics")
-				var n:=Vector2(cos(a),sin(a))*0.01
-				var jump: float=absf(course.terrain_height_at(p.x+n.x,p.y+n.y)-course.terrain_height_at(p.x-n.x,p.y-n.y))
-				max_jump=maxf(max_jump,jump)
-				check(jump<0.08,"hole %d hazard boundary has no height discontinuity"%[hole+1])
+		var mat: ShaderMaterial = course.terrain_mesh.material_override
+		check(mat.get_shader_parameter("course_mask") == course.mapped.texture, "terrain uses the playable surface map")
+		for kind in ["bunker", "water"]:
+			for ring in course.layout.get(kind, []):
+				var prev: Vector2 = course.green_center + Vector2(ring[-2], ring[-1])*0.1
+				for i in range(0,ring.size(),2):
+					var p: Vector2 = course.green_center + Vector2(ring[i],ring[i+1])*0.1
+					var n := (p-prev).orthogonal().normalized()*0.01
+					prev = p
+					if absf(p.x)>154 or p.y < -course.length_m-64 or p.y>44: continue
+					if hole==15 and kind=="bunker" and p.distance_to(course.green_center)<35:
+						check(course.lie_at(Vector3(p.x,0,p.y))!="WATER","hole 16 greenside bunker stays inland of lake")
+					var jump: float = absf(course.terrain_height_at(p.x+n.x,p.y+n.y)-course.terrain_height_at(p.x-n.x,p.y-n.y))
+					max_jump=maxf(max_jump,jump)
+					check(jump<0.08,"hole %d hazard boundary has no height discontinuity"%[hole+1])
 		game.overview=true
 		var address: Vector3 = game.camera.position
 		for frame in 100:

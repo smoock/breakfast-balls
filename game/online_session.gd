@@ -65,8 +65,11 @@ func request_rematch() -> void:
 
 func _enter(local_seat: int) -> void:
 	if not active:
+		if game.practice_active: game.return_to_menu()
 		saved_records_enabled=game.records_enabled
-		saved_setup={"player_tags":game.player_tags.duplicate(),"roster":game.roster.duplicate(),"player_count":game.player_count,"mode":game.mode,"round_length":game.round_length,"nine_side":game.nine_side,"tees":game.tees}
+		saved_setup={"player_tags":game.player_tags.duplicate(),"roster":game.roster.duplicate(),
+			"player_count":game.player_count,"mode":game.mode,"round_length":game.round_length,
+			"nine_side":game.nine_side,"tees":game.tees,"course_index":game.course_index,"amen_corner":game.amen_corner}
 	active=true; seat=local_seat
 	game.records_enabled=false; game.practice_active=false; game.practice_settings.clear()
 	game.remote_timing_enabled=false; game.focus_paused=false
@@ -131,10 +134,20 @@ func _preview(prep) -> void:
 	game.shot_style=int(prep.shot_style)
 	game._update_marker()
 
+static func _course_index(source: Dictionary) -> int:
+	# Rooms saved before course selection always used Magnolia Pines.
+	var id=source.get("course_id","magnolia")
+	if not id is String: return -1
+	for index in Data.COURSES.size():
+		if id==Data.COURSES[index].id: return index
+	return -1
+
 func _start(message: Dictionary) -> void:
 	var seats=message.get("seats",[])
 	var config=message.get("config",{})
 	if not seats is Array or seats.size()<2 or seats.size()>4 or not config is Dictionary: return
+	var course_index:=_course_index(config)
+	if course_index<0: return
 	for entry in seats:
 		if not entry is Dictionary: return
 	_enter(clampi(int(message.get("seat",0)),0,seats.size()-1))
@@ -146,6 +159,8 @@ func _start(message: Dictionary) -> void:
 	if not game.round_length in [3,9,18]: game.round_length=3
 	game.nine_side=clampi(int(config.get("nine",0)),0,1)
 	game.tees=clampi(int(config.get("tees",0)),0,1)
+	game.course_index=course_index
+	game.amen_corner=bool(config.get("trio",false))
 	for index in range(seats.size()):
 		game.player_tags[index]=str(seats[index].get("name","GOLFER")).strip_edges().to_upper().left(5)
 		game.roster[index]=clampi(int(seats[index].get("golfer",index)),0,Data.GOLFERS.size()-1)
@@ -185,6 +200,8 @@ func _publish_settle() -> void:
 
 func snapshot() -> Dictionary:
 	var result: Dictionary={"schema_version":VERSION,"round_holes":game.round_holes.duplicate(),"players":[],"ball_visible":game.ball.visible,"wind":[game.wind.x,game.wind.y],"tree_hits":[]}
+	result.course_id=Data.COURSES[game.course_index].id
+	result.trio=game.amen_corner
 	result["record_lie"]=game.course.lie_at(game.ball_pos)
 	result.recap=recap
 	for field in SCALARS: result[field]=game.get(field)
@@ -212,6 +229,8 @@ static func _valid_vector(value,dimensions: int=3) -> bool:
 
 static func valid_snapshot(data: Dictionary) -> bool:
 	if int(data.get("schema_version",0))!=VERSION or not data.get("state","") in PHASES: return false
+	var course_index:=_course_index(data)
+	if course_index<0 or not data.get("trio",false) is bool: return false
 	var count: int=int(data.get("player_count",0))
 	var index: int=int(data.get("player_index",-1))
 	var players=data.get("players")
@@ -229,6 +248,12 @@ static func valid_snapshot(data: Dictionary) -> bool:
 	if not _valid_vector(data.get("wind"),2): return false
 	if int(data.get("club",-1))<0 or int(data.get("club",-1))>13: return false
 	if int(data.get("mode",-1))<0 or int(data.get("mode",-1))>2: return false
+	if int(data.mode)==2 or data.get("trio",false):
+		var course: Dictionary=Data.COURSES[course_index]
+		var route: Array=course.challenge if int(data.mode)==2 else course.trio
+		if route.size()!=holes.size(): return false
+		for i in route.size():
+			if int(holes[i])!=int(route[i]): return false
 	if int(data.get("round_tees",-1))<0 or int(data.get("round_tees",-1))>1: return false
 	for player in players:
 		if not player is Dictionary or not _valid_vector(player.get("pos")): return false
@@ -244,7 +269,13 @@ static func valid_snapshot(data: Dictionary) -> bool:
 func apply_snapshot(data: Dictionary) -> void:
 	if not valid_snapshot(data): return
 	applying=true
-	var rebuild: bool=game.hole_index!=int(data.hole_index) or game.round_tees!=int(data.round_tees) or game.players.is_empty() or game.state=="menu"
+	var course_index:=_course_index(data)
+	var rebuild: bool=(game.course_index!=course_index or game.hole_index!=int(data.hole_index)
+		or game.round_tees!=int(data.round_tees) or game.round_position!=int(data.round_position)
+		or game.players.is_empty() or game.state=="menu")
+	game.course_index=course_index
+	game.amen_corner=data.get("trio",false)
+	game.tees=int(data.round_tees)
 	for field in SCALARS:
 		if not data.has(field): continue
 		var current=game.get(field)
@@ -266,7 +297,7 @@ func apply_snapshot(data: Dictionary) -> void:
 		if player.challenge_shot.has("points"): player.challenge_shot.points=int(player.challenge_shot.points)
 		player.done=bool(player.get("done",false)); player.breakfast_used=bool(player.get("breakfast_used",false))
 		game.players.append(player)
-	if rebuild: game.course.build(game.hole_index,game.round_tees)
+	if rebuild: game.build_current_hole()
 	for field in VECTORS:
 		var value: Array=data[field]
 		game.set(field,Vector3(float(value[0]),float(value[1]),float(value[2])))

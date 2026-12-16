@@ -6,6 +6,7 @@ import { MemoryLeaderboardStore } from '../server/leaderboard-store.mjs';
 import { LeaderboardService } from '../server/leaderboard.mjs';
 import { productionStore, RedisRoomStore } from '../server/redis-store.mjs';
 import { roomHTTP } from '../server/http.mjs';
+import courses from '../game/courses.json' with { type: 'json' };
 
 const CONFIG = { mode: 0, holes: 3, nine: 0, tees: 0 };
 function fixture() {
@@ -418,6 +419,47 @@ test('pin challenge normalizes holes and tees to game rules', async () => {
   await act(f, f.host, 'start', snapshot(f.room));
 });
 
+test('every course validates its own challenge and featured route, including the Old Course second pin', async () => {
+  for (const course of courses) {
+    for (const mode of [0, 1, 2]) {
+      const f = await joined(fixture(), { ...CONFIG, course_id: course.id, mode, trio: true, tees: 1 });
+      const holes = mode === 2 ? course.challenge : course.trio;
+      const first = snapshot(f.room, { course_id: course.id, trio: mode !== 2, round_holes: holes, hole_index: holes[0] });
+      assert.equal(f.room.config.course_id, course.id);
+      assert.equal(f.room.config.tees, mode === 2 ? 0 : 1);
+      const wrong = { ...first, round_holes: [holes[0], holes[0], holes[2]] };
+      await rejects(act(f, f.host, 'start', wrong), 400, 'invalid_snapshot');
+      await rejects(act(f, f.host, 'start', { ...first, trio: !first.trio }), 400, 'invalid_snapshot');
+      await act(f, f.host, 'start', first);
+      const resumed = await poll(f, f.guest);
+      assert.deepEqual(resumed.room.snapshot.round_holes, holes);
+      const flight = { ...first, state: 'flight' };
+      await rejects(act(f, f.host, 'shot', { ...flight, course_id: course.id === 'magnolia' ? 'sawgrass' : 'magnolia' }), 400, 'invalid_snapshot');
+      await act(f, f.host, 'shot', flight);
+    }
+  }
+});
+
+test('Augusta National can resume a room from before course selection', async () => {
+  const f = await started();
+  assert.equal(f.room.config.course_id, undefined);
+  assert.equal(f.room.snapshot.course_id, undefined);
+  const shot = { ...f.room.snapshot, state: 'flight', course_id: 'magnolia', trio: false };
+  await act(f, f.host, 'shot', shot);
+  const guest = await f.service.handle({ op: 'poll', code: f.host.code, token: f.guest.token });
+  assert.equal(guest.room.snapshot.course_id, 'magnolia');
+  assert.deepEqual(guest.room.snapshot.round_holes, shot.round_holes);
+});
+
+test('rooms reject unknown course IDs and cannot silently revert to Augusta National', async () => {
+  for (const course_id of [null, 3, false, 'unknown', '__proto__', ['sawgrass']]) {
+    await rejects(joined(fixture(), { ...CONFIG, course_id }), 400, 'invalid_config');
+  }
+  const f = await joined(fixture(), { ...CONFIG, course_id: 'pinehurst_2' });
+  await rejects(act(f, f.host, 'start', snapshot(f.room)), 400, 'invalid_snapshot');
+  await act(f, f.host, 'start', snapshot(f.room, { course_id: 'pinehurst_2' }));
+});
+
 test('back-nine course order and final scorecard preserve the selected round', async () => {
   const f = await joined(fixture(), { mode: 0, holes: 9, nine: 1, tees: 1 });
   const holes = Array.from({ length: 9 }, (_, i) => i + 9);
@@ -553,6 +595,25 @@ test('accepted online ace reaches the shared book once after keep, including req
   await f.service.handle(request);
   assert.equal((await f.store.readRecords()).championship.hole_in_ones.value,1);
   assert.equal((await f.store.get(f.host.code)).recordEvents.length,0);
+});
+
+test('accepted guest scores reach the configured course and tees only', async () => {
+  const f = await joined(fixture(), { ...CONFIG, course_id: 'pebble_beach', tees: 1 });
+  const initial = snapshot(f.room, { course_id: 'pebble_beach' });
+  await act(f, f.host, 'start', initial);
+  await act(f, f.host, 'shot', { ...initial, state: 'flight' });
+  await act(f, f.host, 'settle', { ...initial, state: 'result' });
+  await act(f, f.host, 'advance', { ...initial, player_index: 1 });
+  const shot = structuredClone(f.room.snapshot);
+  shot.players[1].strokes = 1;
+  await act(f, f.guest, 'shot', { ...shot, state: 'flight' });
+  shot.players[1].done = true;
+  await act(f, f.guest, 'settle', { ...shot, state: 'result' });
+  await act(f, f.guest, 'advance', { ...shot, state: 'aim', player_index: 0 });
+  const { club, championship } = await f.store.readRecords('pebble_beach');
+  assert.equal(club.hole_in_ones.name, 'BIRDY');
+  assert.equal(championship.hole_in_ones.value, 0);
+  assert.equal((await f.store.readRecords()).club.hole_in_ones.value, 0);
 });
 
 test('keeping an ace on the same hole in a rematch counts once per round, including retries', async () => {

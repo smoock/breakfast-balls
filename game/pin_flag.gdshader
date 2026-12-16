@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled;
 
+uniform vec3 flag_color = vec3(0.95, 0.71, 0.30);
 uniform float wind_speed = 3.0;
 
 void vertex() {
@@ -20,7 +21,7 @@ void fragment() {
 	float edge = max(fwidth(mark.x), fwidth(mark.y));
 	float sun = (1.0 - smoothstep(0.15-edge, 0.15+edge, length(mark))) * (1.0 - smoothstep(0.0, edge, mark.y));
 	float bar = (1.0 - smoothstep(0.177-edge, 0.177+edge, abs(mark.x))) * (1.0 - smoothstep(0.015-edge, 0.015+edge, abs(mark.y - 0.044)));
-	vec3 cloth = mix(vec3(0.95, 0.71, 0.30), vec3(0.98, 0.84, 0.51), 1.0 - smoothstep(0.027, 0.035, UV.x));
+	vec3 cloth = mix(flag_color, vec3(0.98, 0.84, 0.51), 1.0 - smoothstep(0.027, 0.035, UV.x));
 	ALBEDO = mix(cloth, vec3(0.10, 0.245, 0.19), max(sun, bar));
 	ROUGHNESS = 0.91;
 	SPECULAR = 0.22;

@@ -282,6 +282,7 @@
     <p class="dialog-note"><kbd>Shift</kbd> + <kbd>Tab</kbd> moves from the game to these page controls. Full screen is optional. Click inside the game to enable sound; adjust it in the game's Settings.</p>
     </div>
     <p class="dialog-note">Club records are shared across players. Swing guidance is saved in this browser. Resume an online seat from Play online. <a href="third-party-notices.txt" target="_blank" rel="noopener">Credits</a></p>
+    <p class="dialog-note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · <a href="course-data.zip" download>Download course data (ODbL 1.0)</a></p>
   </dialog>
   <dialog id="online-dialog" aria-labelledby="online-title">
     <div class="dialog-head"><div><div class="eyebrow">A foursome, wherever you are</div><h2 id="online-title">Meet on the first tee.</h2></div><button id="online-close" class="text-button close-button" aria-label="Close online room">Close</button></div>
@@ -302,10 +303,16 @@
         </div>
         <div class="online-round">
           <fieldset id="online-course-options"><legend>Create a room</legend><div class="online-fields">
+            <label class="online-wide">Course <select id="online-course" aria-describedby="online-course-detail"></select></label>
+            <div class="online-wide online-course-row">
+              <small id="online-course-detail" aria-live="polite"></small>
+              <button type="button" class="text-button" id="online-preview" aria-haspopup="dialog">View map</button>
+            </div>
             <label>Game <select id="online-mode"><option value="0">Stroke play</option><option value="1">Skins</option><option value="2">Pin Challenge</option></select></label>
             <label>Round <select id="online-holes"><option value="3">3 holes</option><option value="9">9 holes</option><option value="18">18 holes</option></select></label>
             <label>Tees <select id="online-tees"><option value="0">Championship tees</option><option value="1">Club tees</option></select></label>
             <label id="online-nine-label" hidden>Nine <select id="online-nine"><option value="0">Front nine</option><option value="1">Back nine</option></select></label>
+            <label id="online-trio-label">Route <select id="online-trio"><option value="0">Random 3</option><option value="1">Featured 3</option></select></label>
           </div><button class="primary online-primary" id="online-create" type="submit">Create private room <span aria-hidden="true">→</span></button></fieldset>
           <fieldset><legend id="online-code-label">Have an invite?</legend><div class="online-join-row"><label class="sr-only" for="online-code">Six-character room code</label><input id="online-code" name="code" maxlength="6" placeholder="ROOM CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Six-character room code"><button id="online-join" class="text-button" type="button">Join room</button></div></fieldset>
           <p class="dialog-note">2–4 golfers per room. Refresh this tab to reconnect. On shared computers, turn off Remember my seat.</p>
@@ -314,7 +321,10 @@
     </div>
     <div id="online-lobby" hidden>
       <div class="online-invite-card"><div><span class="eyebrow">Your private room</span><strong id="online-room-code"></strong></div><button id="online-copy" class="text-button">Copy invite link</button></div>
-      <p id="online-round-summary" class="lead"></p>
+      <div class="online-course-row">
+        <p id="online-round-summary" class="lead"></p>
+        <button type="button" class="text-button" id="online-room-preview" aria-haspopup="dialog">View map</button>
+      </div>
       <ol id="online-roster" class="online-roster" aria-label="Golfers in the room"></ol>
       <p id="online-lobby-hint" class="dialog-note"></p>
       <button id="online-start" class="primary online-primary" hidden>Tee off together <span aria-hidden="true">→</span></button>
@@ -325,7 +335,20 @@
     </div>
     <div id="online-recovery-note" class="dialog-note" hidden>The golfer whose shot was interrupted can reconnect. After a minute, anyone can restore the position before that shot using the recovery button.</div>
   </dialog>
+  <dialog id="online-map" aria-labelledby="online-map-title">
+    <div class="dialog-head">
+      <h2 id="online-map-title"></h2>
+      <button id="online-map-close" type="button" class="text-button" aria-label="Close course map">Close</button>
+    </div>
+    <p class="lead" id="online-map-guide"></p>
+    <img id="online-map-image" width="640" height="480" alt="18-hole routing map">
+    <div class="online-map-credit">
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+      <a href="course-data.zip" download>Course data (ODbL 1.0)</a>
+    </div>
+  </dialog>
   <!--GOLFER_PROFILES-->
+  <!--COURSES-->
   <script src="online.js"></script>
   <div class="sr-only" id="announcement" role="status" aria-live="polite"></div>
   <script>

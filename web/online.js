@@ -14,6 +14,10 @@
   const statNames = ['Power', 'Accuracy', 'Touch', 'Putting', 'Composure'];
   const statHints = ['Full-shot carry', 'Full-swing forgiveness', 'Chip & pitch forgiveness', 'Putt forgiveness', 'Steadier pressure timing'];
   const modes = ['Stroke play', 'Skins', 'Pin Challenge'];
+  const courses = JSON.parse($('courses').textContent);
+  // Older saved rooms have no course_id. Augusta keeps the original key.
+  const courseFor = (id = 'magnolia') => courses.find(entry => entry.id === id);
+  for (const course of courses) $('online-course').add(new Option(course.name, course.id));
   let credentials = null;
   let room = null;
   let bridge = null;
@@ -138,7 +142,10 @@
     $('online-room-code').textContent = room.code;
     $('online-bar-code').textContent = room.code;
     const config = room.config;
-    $('online-round-summary').textContent = `${modes[config.mode]} · ${config.mode === 2 ? 3 : config.holes} holes · ${config.tees ? 'Club' : 'Championship'} tees${config.holes === 9 && config.mode !== 2 ? (config.nine ? ' · Back nine' : ' · Front nine') : ''}`;
+    const course = courseFor(config.course_id);
+    const holes = routeHoles(course, config, room.snapshot?.round_holes);
+    $('online-round-summary').textContent = [course.name, modes[config.mode], routeName(course, config),
+      ...(holes ? scorecardTotals(holes, config.tees) : []), course.tees[config.tees] + ' tees'].join(' · ');
     renderRoster();
     $('online-start').hidden = playing || !host;
     $('online-start').disabled = ready < 2 || ready !== room.seats.length || blocked;
@@ -410,8 +417,7 @@
     if (op === 'join' && !/^[A-Z0-9]{6}$/.test(code)) { message('Enter the six-character code from your invite.', true); $('online-code').focus(); return; }
     busy = true; message(op === 'create' ? 'Reserving your tee time…' : 'Joining your foursome…'); render();
     try {
-      const config = { mode: Number($('online-mode').value), holes: Number($('online-holes').value), tees: Number($('online-tees').value), nine: Number($('online-nine').value) };
-      if (config.mode === 2) config.holes = 3;
+      const config = roundOptions();
       const data = await request({ op, code: op === 'join' ? code : undefined, name: $('online-name').value.trim().toUpperCase(), golfer: Number($('online-golfer').value), config: op === 'create' ? config : undefined, actionId: crypto.randomUUID() });
       credentials = { code: data.code || data.room.code, token: data.token, seat: data.seat, remember: $('online-remember').checked };
       if (!credentials.token || !Number.isInteger(credentials.seat)) throw new Error('Your seat could not be confirmed. Try again.');
@@ -467,11 +473,61 @@
     if (!room && $('online-code').value) $('online-name').focus();
   }
 
+  function roundOptions() {
+    const mode = Number($('online-mode').value);
+    const holes = mode === 2 ? 3 : Number($('online-holes').value);
+    return {
+      mode, holes, course_id: $('online-course').value,
+      tees: mode === 2 ? 0 : Number($('online-tees').value), nine: Number($('online-nine').value),
+      trio: mode !== 2 && holes === 3 && $('online-trio').value === '1',
+    };
+  }
+
+  function routeName(course, config) {
+    if (config.mode === 2) return 'Pins ' + course.challenge.map((index, i, pins) =>
+      index + 1 + (pins.indexOf(index) === i ? '' : ' (alternate)')).join(', ');
+    if (config.holes === 9) return config.nine ? 'Back nine' : 'Front nine';
+    if (config.holes === 18) return '18 holes';
+    return config.trio ? `${course.trio_name} · ${course.trio[0] + 1}–${course.trio[2] + 1}` : 'Random 3';
+  }
+
+  function routeHoles(course, config, drawn) {
+    if (config.holes === 18) return course.holes;
+    if (config.holes === 9) return course.holes.slice(config.nine * 9, config.nine * 9 + 9);
+    const route = config.mode === 2 ? course.challenge : config.trio ? course.trio : drawn;
+    return route?.map(index => course.holes[index]);
+  }
+
+  function scorecardTotals(holes, tees) {
+    const total = field => holes.reduce((sum, hole) => sum + hole[field], 0);
+    return ['Par ' + total(1), total(2 + tees).toLocaleString('en-US') + ' yd'];
+  }
+
   function updateOptions() {
     const pin = $('online-mode').value === '2';
     $('online-holes').disabled = $('online-tees').disabled = pin;
     if (pin) { $('online-holes').value = '3'; $('online-tees').value = '0'; }
-    $('online-nine-label').hidden = pin || $('online-holes').value !== '9';
+    const config = roundOptions();
+    const course = courseFor(config.course_id);
+    course.tees.forEach((name, index) => { $('online-tees').options[index].textContent = name + ' tees'; });
+    $('online-nine-label').hidden = config.holes !== 9;
+    $('online-trio-label').hidden = pin || config.holes !== 3;
+    $('online-trio').options[1].textContent = course.trio_name;
+    $('online-tees').parentElement.classList.toggle('online-wide', pin || config.holes === 18);
+    // Random threes are drawn at tee-off. Show the full card until then.
+    const holes = routeHoles(course, config) ?? course.holes;
+    const label = holes.length === 18 ? 'Full course' : routeName(course, config);
+    $('online-course-detail').textContent = [course.location, label, ...scorecardTotals(holes, config.tees),
+      course.tees[config.tees]].join(' · ');
+  }
+
+  function showCourseMap(id) {
+    const course = courseFor(id);
+    $('online-map-title').textContent = course.name;
+    $('online-map-guide').textContent = course.description;
+    $('online-map-image').alt = course.name + ' 18-hole routing map';
+    $('online-map-image').src = `course-${course.id}.png`;
+    $('online-map').showModal();
   }
 
   function pickGolfer(event) {
@@ -519,8 +575,12 @@
   }
 
   $('play-online').addEventListener('click', openDialog);
+  $('online-preview').addEventListener('click', () => showCourseMap($('online-course').value));
+  $('online-room-preview').addEventListener('click', () => showCourseMap(room.config.course_id));
+  $('online-map-close').addEventListener('click', () => $('online-map').close());
   $('online-close').addEventListener('click', () => $('online-dialog').close());
   $('online-dialog').addEventListener('close', () => {
+    if ($('online-map').open) $('online-map').close();
     golferPicks.length = 0;
     if (window.BreakfastLaunch?.state === 'playing') $('canvas').focus({ preventScroll: true });
     else $('play-online').focus({ preventScroll: true });
@@ -533,8 +593,7 @@
   $('online-name').addEventListener('input', () => { $('online-name').value = $('online-name').value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5); });
   $('online-code').addEventListener('input', () => { $('online-code').value = $('online-code').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6); });
   $('online-code').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); enterRoom('join'); } });
-  $('online-mode').addEventListener('change', updateOptions);
-  $('online-holes').addEventListener('change', updateOptions);
+  $('online-course-options').addEventListener('change', updateOptions);
   $('online-golfer').addEventListener('change', pickGolfer);
   $('online-start').addEventListener('click', () => startRound());
   $('online-rematch').addEventListener('click', () => startRound(true));
@@ -597,6 +656,7 @@
     message('Reconnecting to your room…');
     setTimeout(() => { openDialog(); schedule(0); }, 0);
   } else if (invited) setTimeout(openDialog, 0);
+  updateOptions();
   renderGolferStats();
   render();
 })();

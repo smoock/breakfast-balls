@@ -1,4 +1,30 @@
-Breakfast Balls — browser edition: third-party engine notices
+Breakfast Balls — browser edition: third-party notices
+
+Course geometry for Augusta National, St Andrews Old Course, Pebble Beach Golf
+Links, Torrey Pines (South), TPC Sawgrass (Stadium) and Pinehurst No. 2 uses
+data © OpenStreetMap contributors. https://www.openstreetmap.org/copyright
+The adapted geometry database is available under the Open Data Commons Open
+Database License (ODbL) 1.0. https://opendatacommons.org/licenses/odbl/1-0/
+Download the six JSON geometry files and surrounding maps from Controls or open
+./course-data.zip next to this notice.
+
+St Andrews uses LiDAR for Scotland Phase 2 DTM.
+Copyright Scottish Government and SEPA (2014).
+https://www.data.gov.uk/dataset/98ea775e-ca28-4378-b6ab-bd6f70511da2/lidar-for-scotland-phase-2-dtm
+Open Government Licence v3.0
+https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/
+
+Augusta National, Pebble Beach, Torrey Pines and TPC Sawgrass use data from the
+USGS 3D Elevation Program (3DEP). https://www.usgs.gov/3d-elevation-program
+Pinehurst uses NC OneMap elevation data from North Carolina Emergency Management.
+https://services.gis.nc.gov/secure/rest/services/Elevation/DEM03/ImageServer
+
+Tree estimates use USGS 3DEP LiDAR point clouds and NOAA Coastal Lidar Data
+including the 2010 California Coastal Project and the 2015 North Carolina
+Floodplain Mapping Program, Phase 3.
+https://registry.opendata.aws/usgs-lidar/
+https://www.fisheries.noaa.gov/inport/item/49648
+https://www.fisheries.noaa.gov/inport/item/49838
 
 This game uses Godot Engine 4.7.2 (standard web export templates).
 Godot Engine: https://godotengine.org/

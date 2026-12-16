@@ -51,9 +51,10 @@ func surfaces() -> void:
 	var edge: float = course.center_x(z) + course.fairway_width(z)
 	await frame_view("grass", course.ground_point(edge+2,z+3,0.7),
 		course.ground_point(edge-1,z), 49)
-	var bunker: Vector4 = course.bunkers[0]
-	await frame_view("bunker", course.ground_point(bunker.x+1.3*bunker.z,bunker.y+bunker.w,2.7),
-		course.ground_point(bunker.x,bunker.y,0.3), 45)
+	# Tea Olive's large right-side sand trap at the top of the hill.
+	var sand := Vector2(-9,course.green_center.y+135)
+	await frame_view("bunker", course.ground_point(sand.x+10,sand.y+11,4.8),
+		course.ground_point(sand.x,sand.y,0.3), 54)
 	# Pick a real canopy on the fairway side of the grove to see the
 	# transition from rough to pine straw without standing inside a tree.
 	var trunk := Vector3.ZERO
@@ -106,6 +107,12 @@ func scenery(number: int) -> void:
 			await frame_view("lake", route(z+80,14), pin+Vector3(0,0,19), 40)
 		18:
 			await frame_view("climb", route(z+92,10), pin, 31)
+			var board: MeshInstance3D = course.boards[0]
+			await frame_view("leader-board",course.ground_point(pin.x+2,pin.z-10,2.6),
+				board.to_global(Vector3(0,4.1,0)), 31)
+			var house: Node3D = course.get_node("AugustaClubhouse")
+			await frame_view("clubhouse",course.ground_point(8,z-44,7.8),
+				house.position+Vector3.UP*4.8, 27)
 
 func run() -> void:
 	var holes: Array[int] = []

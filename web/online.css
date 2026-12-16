@@ -111,7 +111,35 @@ html[data-online="true"][data-game-state="playing"] .stage { width: min(1280px, 
 #online-dialog legend { font-size: 26px; margin: 0 0 12px; padding: 0; }
 .online-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .online-player .online-fields { grid-template-columns: 2fr 3fr; }
-#online-course-options label:has(+ [hidden]) { grid-column: 1 / -1; }
+#online-course-options .online-wide { grid-column: 1 / -1; }
+.online-course-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#online-course-detail { color: var(--muted); font-size: 12px; margin-top: -4px; line-height: 1.4; }
+#online-map { width: min(688px, 100% - 24px); padding: clamp(12px, 3vw, 22px); border: 2px solid #edc56c; border-radius: 22px; }
+#online-map .dialog-head { align-items: center; gap: 10px; }
+#online-map-title { font: clamp(23px, 5vw, 34px)/1.1 Lobster, Georgia, serif; margin: 0; letter-spacing: 0; }
+#online-map-guide { margin: 10px 0; }
+#online-map-image { display: block; width: 100%; height: auto; border-radius: 12px; }
+.online-map-credit { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; margin-top: 10px; font-size: 12px; }
+.online-map-credit a { color: var(--green); }
+/* Landscape phones need the full routing beside the hole notes. */
+@media (max-height: 540px) and (min-aspect-ratio: 3 / 2) {
+  #online-map[open] {
+    display: grid;
+    width: min(920px, 100% - var(--safe-left, 0px) - var(--safe-right, 0px) - 24px);
+    padding: 12px;
+    grid-template-columns: minmax(0, 1fr) minmax(180px, 35%);
+    grid-template-rows: auto 1fr auto;
+    column-gap: 14px;
+  }
+  #online-map-image {
+    grid-area: 1 / 1 / 4 / 2;
+    object-fit: contain;
+    align-self: center;
+    max-height: calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 60px);
+  }
+  #online-map-title { font-size: 23px; }
+  .online-map-credit { flex-direction: column; }
+}
 #online-dialog label { display: flex; min-width: 0; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 750; }
 #online-name-help { grid-column: 1 / -1; font-size: 11px; color: var(--muted); margin-top: -8px; }
 #online-dialog input:not([type="checkbox"]), #online-dialog select {
@@ -246,7 +274,7 @@ html[data-online="true"][data-game-state="playing"] .stage { width: min(1280px, 
   #online-golfer-stats > strong { font-size: 21px; }
   .golfer-stat { grid-template-columns: 45% 1fr 36px; column-gap: 6px; padding: 4px 0; }
   #online-course-options .online-fields { grid-template-columns: 3fr 2fr; }
-  #online-course-options label:has(#online-tees), #online-nine-label { grid-column: 1 / -1; }
+  #online-course-options label:has(#online-tees), #online-nine-label, #online-trio-label { grid-column: 1 / -1; }
   .online-fields { gap: 10px; }
   .online-invite-card { padding: 10px; }
   #online-room-code { font-size: 22px; }

@@ -44,7 +44,7 @@ func run() -> void:
 	if belt == null or not (belt.material_override.get_shader_parameter("elevations") is Texture2D):
 		printerr("MISSING DISTANT WOODLAND ATLAS")
 		failures += 1
-	for model_name in ["tee_sign", "tee_marker", "magnolia_clubhouse"]:
+	for model_name in ["tee_sign", "tee_marker", "magnolia_clubhouse", "augusta_board"]:
 		if game.course._mesh_from_scene("res://game/assets/models/%s.glb" % model_name) == null:
 			printerr("MISSING COURSE MODEL: " + model_name)
 			failures += 1
@@ -56,7 +56,9 @@ func run() -> void:
 		var portrait: AtlasTexture = game.Data.portrait(i)
 		if not Rect2(Vector2.ZERO, portrait.atlas.get_size()).encloses(portrait.region):
 			printerr("MISSING PORTRAIT: %d"%i); failures+=1
-	game.sound_enabled=true; game._start_music()
+	# Inspect the loop that _ready started. A second _start_music here
+	# used to replace the first stream while its playback was still live.
+	await process_frame
 	if game.music.stream==null or not game.music.playing:
 		printerr("MUSIC NOT PLAYING"); failures+=1
 	else:
@@ -68,5 +70,5 @@ func run() -> void:
 	game.audio.stop()
 	game.queue_free()
 	# Let the audio mixer release the final playbacks before the SceneTree shuts down.
-	await create_timer(0.12).timeout
+	await create_timer(0.35).timeout
 	quit(1 if failures else 0)

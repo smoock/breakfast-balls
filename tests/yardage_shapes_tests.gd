@@ -36,10 +36,11 @@ func check_page(detail: bool) -> void:
 			var half := Vector2(crossing.z, crossing.w)
 			check(mapped(center-half) and mapped(center+half), "both ends of the bridge fit")
 	var fits := true
-	for i in range(96):
-		if not mapped(course.green_point(Vector2.from_angle(TAU*i/96))):
-			fits = false
-			break
+	for ring in course.layout.green:
+		for i in range(0,ring.size(),2):
+			if not mapped(course.green_center + Vector2(ring[i],ring[i+1])*0.1):
+				fits = false
+				break
 	check(fits, "entire green fits the sheet")
 	var flag := book.project(course.pin, PLOT)
 	for guide in book._guides:
@@ -89,7 +90,7 @@ func run() -> void:
 		check_page(false)
 		var route := book.world
 		await capture("tee")
-		var putt: Vector2 = game.course.green_point(Vector2(-0.25, 0.45))
+		var putt: Vector2 = Book.xz(game.course.pin) + Vector2(-1.5,2.5)
 		game.players[0].pos = game.course.ground_point(putt.x,putt.y)
 		game._prepare_turn()
 		check_page(true)

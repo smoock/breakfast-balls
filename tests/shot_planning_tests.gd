@@ -109,7 +109,7 @@ func test_green() -> void:
 				"putt and cup remain visible")
 			settle()
 			check(game.ball.visible and game.drills.last_medal == "SILVER" and game.distance_to_pin()*3.0 > 1.0,
-				"a straight putt that breaks over a foot left misses and cannot earn gold")
+				"a straight putt that breaks over a foot right misses and cannot earn gold")
 		else:
 			check(not centered and game.shot_face > 0.2, "late release still pushes the putt")
 			settle()
@@ -118,9 +118,9 @@ func test_green() -> void:
 		key(KEY_R)
 
 func read_practice_break() -> void:
-	# The 24-foot station breaks left. Aim 3.75 degrees uphill via the
+	# The 24-foot station breaks right. Aim 6 degrees uphill via the
 	# same quarter-degree steps available on a phone.
-	for tap in 15: game.hud.mobile_play._activate("aim:1")
+	for tap in 24: game.hud.mobile_play._activate("aim:-1")
 
 func test_drills() -> void:
 	var records: Dictionary = game.leaderboard.duplicate(true)
@@ -129,7 +129,7 @@ func test_drills() -> void:
 		check(game.planned_power == 0 and game.practice_station == station, "station switch clears previous power")
 		# Land the chip short to allow rollout. A pitch needs more carry.
 		if station == 0: read_practice_break()
-		var power: float = [0.59, 0.58, 0.79][station]
+		var power: float = [0.59, 0.58, 0.76][station]
 		game.plan_power(power)
 		key(KEY_SPACE)
 		game._process((3.0 if station == 2 else 2.0) * PI / 5.6)
@@ -237,8 +237,11 @@ func test_tee_direction() -> void:
 		var pin: Vector3 = game.course.pin - game.ball_pos
 		check(is_equal_approx(game.aim, atan2(pin.x, -pin.z)), "next approach aims at the cup")
 	game.round_tees = 1
-	for hole in [2, 5]:
-		game.hole_index = hole
+	# End on the Old Course's drivable ninth. No Augusta Member par
+	# four is short enough for this golfer to reach with the driver.
+	for entry in [[0, 5], [1, 8]]:
+		game.course_index = entry[0]
+		game.hole_index = entry[1]
 		game.start_hole()
 		var pin: Vector3 = game.course.pin - game.ball_pos
 		check(is_equal_approx(game.aim, atan2(pin.x, -pin.z)), "reachable par 4 and par 3 still aim at the cup")

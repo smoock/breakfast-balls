@@ -9,16 +9,33 @@ const SHOT_STYLES = [
 	{"name":"Pitch", "range":0.60, "hang":3.1, "landing":0.14, "swing":0.65},
 	{"name":"Chip", "range":0.24, "hang":1.55, "landing":0.26, "swing":0.32}
 ]
-# Yards moved forward along the existing routing. All other starts stay intact.
-const CLUB_TEE_ADVANCE = [0,0,65,0,75,0,55,0,0,0,0,0,0,65,0,0,0,0]
+# Shared with the online lobby and server. Godot decodes JSON numbers as floats.
+# Keep score arithmetic and hole IDs integral, including after online reconnects.
+static func _load_courses() -> Array:
+	var courses: Array = JSON.parse_string(FileAccess.get_file_as_string("res://game/courses.json"))
+	for course in courses:
+		for hole in course.holes:
+			for field in range(1, 5):
+				hole[field] = int(hole[field])
+		for route in [course.trio, course.challenge]:
+			for i in route.size():
+				route[i] = int(route[i])
+	return courses
 
-# Authored stroke indexes for fictional Magnolia Pines, not official course ratings.
-# Fixed for both tee sets; odd indexes on the front nine, even on the back nine.
-# Retain full-course indexes for nine-hole rounds and random three-hole selections.
-const HOLE_HANDICAPS = [7,13,17,9,1,15,5,11,3,6,2,16,10,12,8,18,14,4]
+static var COURSES := _load_courses()
+# The first course keeps its historical identifier for saved and online rounds.
+static var HOLES: Array = COURSES[0].holes
+static var HOLE_HANDICAPS: Array = HOLES.map(func(h): return h[4])
 
-static func hole_yards(index: int, tees: int=0) -> int:
-	return HOLES[index][2] - (CLUB_TEE_ADVANCE[index] if tees==1 else 0)
+static func holes(course_index: int = 0) -> Array:
+	return COURSES[course_index].holes
+
+static func hole_yards(index: int, tees: int = 0, course_index: int = 0) -> int:
+	return holes(course_index)[index][3 if tees == 1 else 2]
+
+static func map_preview(course_index: int) -> Texture2D:
+	var path := "res://game/courses/%s.png" % COURSES[course_index].id
+	return load(path) if ResourceLoader.exists(path) else null
 
 # Carry yards. Trackman 2023 tour averages (published May 2024) for woods/irons/PW.
 # 4H and specialty wedges are explicit gameplay estimates, not measured tour means.
@@ -87,17 +104,6 @@ static func face_error_scale(golfer: int, club: int, style: int=0) -> float:
 
 static func pressure_speed(golfer: int) -> float:
 	return 1.0+(10-golfer_rating(golfer,GolferStat.COMPOSURE))*0.025
-
-# Botanical names and championship yardages for the Augusta-inspired routing.
-# Each entry gives the hole name, par and yards. Layouts owns the geometry.
-const HOLES = [
-	["Tea Olive",4,445], ["Pink Dogwood",5,585], ["Flowering Peach",4,350],
-	["Flowering Crab Apple",3,240], ["Magnolia",4,495], ["Juniper",3,180],
-	["Pampas",4,450], ["Yellow Jasmine",5,570], ["Carolina Cherry",4,460],
-	["Camellia",4,495], ["White Dogwood",4,520], ["Golden Bell",3,155],
-	["Azalea",5,545], ["Chinese Fir",4,440], ["Firethorn",5,550],
-	["Redbud",3,170], ["Nandina",4,450], ["Holly",4,465]
-]
 
 static func score_name(strokes: int, par: int) -> String:
 	if strokes == 1: return "HOLE IN ONE!"

@@ -1,6 +1,8 @@
 # Private online rounds
 
-The browser edition supports two to four golfers on separate computers. Choose **Play online**, enter a 1–5-letter name, create a room, and share its link or six-character code. Once everyone has joined, the host starts the round. The golfer whose turn it is controls the shot and continues from the result; everyone else watches. Stroke Play, Skins, and the three-hole Pin Challenge use the existing Godot rules.
+The browser edition supports two to four golfers on separate computers. Choose **Play online**, enter a 1–5-letter name, pick a course and create a room. Share its link or six-character code. Once everyone has joined, the host starts the round. The active golfer controls the shot while the other players watch.
+
+Hosts can choose Augusta National, St Andrews Old Course, Pebble Beach Golf Links, Torrey Pines (South), TPC Sawgrass (Stadium) or Pinehurst No. 2. **View map** shows all 18 holes on the selected course. Guests can preview the same map and see the host's tee set and route when they join. Three-hole Stroke Play and Skins offer random holes or the course's featured stretch, including Amen Corner at Augusta. Pin Challenge uses three preset championship pins. St Andrews has two par threes, so the last shot returns to the eighth green with a different cup.
 
 Rooms are private by invitation, without player accounts or public matchmaking. A seat token is kept in that tab's session storage. Refreshing the same tab reconnects to that seat. Leaving pauses automatic reconnect; the online dialog offers **Resume room**. Clearing that storage loses the reconnect token, and opening the invite in a different browser does not recover an occupied seat. Keep the original tabs open for the round. A started room does not accept replacement players.
 
@@ -8,7 +10,7 @@ Saved rooms expire 24 hours after their last accepted change. If a shot is inter
 
 ## Implementation
 
-The game remains Godot 4.7.2 with its existing course, character assets, and swing physics. The page adds a small JavaScript room client. A Node.js Vercel Function handles `/api/room`; Upstash Redis stores room membership and checkpoints.
+The Godot 4.7.2 game, JavaScript lobby and Node.js room API share the scorecards and routes in `game/courses.json`. The lobby loads them before launching the engine. The server checks the course ID and route at every checkpoint, including reconnects and rematches. Augusta National retains the `magnolia` ID and remains the default for older rooms without a course ID. Upstash Redis stores room membership and checkpoints.
 
 The server authenticates a seat with an unpredictable token, enforces current-player ownership, checks phase transitions and snapshot bounds, and advances room revisions atomically. Action IDs make network retries idempotent. Redis compare-and-swap prevents two server instances from accepting conflicting updates. Credentials are server-only; they never enter the game pack, static files, invite links, or repository.
 
@@ -31,10 +33,11 @@ Open two separate browser profiles at `http://127.0.0.1:8061`. The local develop
 ```sh
 npm run test:online
 npm run test:online:browser
+npm run test:online:browser -- --course=magnolia
 godot --headless --path . --script res://tests/online_game_tests.gd
 ```
 
-The browser test uses two isolated Chrome contexts, visible room controls, real swings, spectator input checks, refresh recovery, a network interruption, and a complete three-hole Pin Challenge. It compares shared scores and positions. Use `WEB_URL` to run it against a deployed site. The September 21 local and public Vercel runs both passed all 21 browser checks, including a full round through production Redis. Backend tests passed 15 cases, Godot online tests passed 51 checks, and native golf rules passed 237 checks. This verifies separate browser sessions through the server; real players on different networks should still playtest timing and feel.
+The browser test uses two isolated Chromium contexts. It checks all six scorecards and map previews, plays a full Pin Challenge, tests spectators, refreshes a guest, simulates an interruption and starts a rematch. It compares the course, route, tees, scores and positions on both browsers. The default run plays St Andrews, where hole 8 repeats. The second run plays Augusta National on holes 6, 12 and 16. Use `WEB_URL` to select the preview. Real players on different networks should still playtest timing and feel.
 
 ## Production setup
 

@@ -42,6 +42,8 @@ def main():
     for path in target.iterdir():
         if path.name in (".vercel", ".gitignore", ".env.local", ".vercelignore", ".agents", "skills-lock.json"):
             continue
+        if path.name == "game" and path.is_dir() and all(p.name == "courses.json" and p.is_file() for p in path.iterdir()):
+            continue
         if path.name in ("public", "api", "server") and path.is_dir():
             continue
         if path.name not in GENERATED_NAMES | {"vercel.json", "package.json", "package-lock.json"} or not path.is_file():
@@ -62,6 +64,10 @@ def main():
         shutil.copy2(path, target / "server" / path.name)
     for path in (root / "server").glob("*.js"):
         shutil.copy2(path, target / "server" / path.name)
+    # The room API validates course IDs and challenge routes against this
+    # catalog. Only the scorecards are needed outside the Godot pack.
+    (target / "game").mkdir(exist_ok=True)
+    shutil.copy2(root / "game/courses.json", target / "game/courses.json")
     # Keep the exact dependency lock; no keys or development credentials are staged.
     shutil.copy2(root / "package.json", target / "package.json")
     shutil.copy2(root / "package-lock.json", target / "package-lock.json")

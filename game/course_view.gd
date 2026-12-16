@@ -34,7 +34,7 @@ func _process(_delta: float) -> void:
 	var size := get_viewport().get_visible_rect().size
 	if size.x < 2 or size.y < 2: return
 	var view := [size, game.state, game.overview, game.club, game.player_index,
-		game.hole_index, game.ball.position, game.aim, game.marker.position, game.marker.visible]
+		game.course_index, game.hole_index, game.ball.position, game.aim, game.marker.position, game.marker.visible]
 	var moving: bool = game.state in ["flight","replay"]
 	if not moving and view == last_view:
 		if game.state == "menu" or game.keyboard_charge or game.dragging: return
