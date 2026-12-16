@@ -1,6 +1,8 @@
 # Breakfast Balls in the browser
 
-The web edition runs the existing golf game in a browser: Magnolia Pines, the same swing and ball physics, practice, Stroke Play, Skins, Pin Challenge, 1–4 players sharing one device, and private online rooms for 2–4 players. Players open a link and press Play; they do not install Godot or download a desktop application.
+The web build includes Augusta National, St Andrews Old Course, Pebble Beach Golf Links, Torrey Pines (South), TPC Sawgrass (Stadium) and Pinehurst No. 2. Pick **Change course** in the clubhouse or choose a course when hosting online. **View map** in the online lobby previews each course before you play. The browser supports practice, Stroke Play, Skins, Pin Challenge, 1–4 golfers sharing one device and private rooms for 2–4 golfers. See the [course cards and field references](references/courses.md) and [online room guide](ONLINE.md).
+
+The course selector requires a matching game, lobby and server build. Course maps and elevations ship with the game, including on mobile. The Controls menu includes map attribution and a downloadable copy of the geometry in `course-data.zip`. Building locally does not publish this update.
 
 **Play now: [breakfast-balls.vercel.app](https://breakfast-balls.vercel.app).** The November 30, 2026 release added the woodland graphics, illustrated yardage book, and revised golfer swing. All 18 public assets matched tested build `69550089c52b`. On the live site, Chromium opened both book views and completed a practice pitch with zero browser errors. The public leaderboard read also passed.
 
@@ -62,7 +64,7 @@ Run `BROWSER_CHANNEL=chromium npm run test:mobile` against the local web build f
 
 Choose **Play online** to create a private room, share its invite link or six-character code, and start when two to four players have joined. Each player controls their own golfer from their device. Local hot-seat play remains available. Online rooms need the configured room API and Redis database; a static-only copy supports local play. See [ONLINE.md](ONLINE.md) for setup, reconnect behavior, and verification. The shared club record book is available across browsers and online rooms. There are no player accounts or public matchmaking.
 
-The displayed club record book is shared across all players through `/api/leaderboard`, with permanent Redis storage and separate Championship/Club tee books. Eligible local/hot-seat and accepted online results contribute. Names accept 1–5 letters. Local swing guidance and personal-best history stay in browser storage; previous browser-only records are retained locally and are not automatically imported into the shared book. Offline submissions are saved for retry; the UI labels cached shared results when the service is unavailable. Local rounds are not saved; online rooms retain their shared checkpoint for 24 hours. Tee selection and sound choice are not saved as browser preferences. Browser storage restrictions can prevent persistence. Audio and fullscreen depend on player interaction. See [Godot's browser limitations](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html#limitations).
+The displayed club record book is shared across all players through `/api/leaderboard`, with permanent Redis storage and separate books for every course and tee set. Eligible local/hot-seat and accepted online results contribute. Names accept 1–5 letters. Local swing guidance and personal-best history stay in browser storage; previous browser-only records are retained locally and are not automatically imported into the shared book. Offline submissions are saved for retry; the UI labels cached shared results when the service is unavailable. Local rounds are not saved; online rooms retain their shared checkpoint for 24 hours. Course, tee and sound choices are not saved as browser preferences. Browser storage restrictions can prevent persistence. Audio and fullscreen depend on player interaction. See [Godot's browser limitations](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_web.html#limitations).
 
 ## Publish and update
 
@@ -105,8 +107,13 @@ With the browser build served on port 8060, install the locked test dependencies
 ```sh
 npm ci
 npm run test:web
+npm run test:courses
+npm run test:mobile
+npm run test:online:browser
 node tests/web_shell.mjs
 ```
+
+For the full course check, run `npm run test:courses -- --all`. It selects each course on desktop and phone, rotates the phone with the map open, checks the selected tee and featured holes, opens the yardage book and hits a shot. The exported Augusta National round can also be played by two browser clients with `npm run test:online:browser -- --course=magnolia`.
 
 Use Node.js 22. The test runner uses headless Chrome by default. In Codex Cloud set `BROWSER_CHANNEL=chromium` to use the installed Playwright browser. On loopback URLs the test intercepts the Stripe response locally and checks the exact popup URL without contacting Stripe. `HEADED=1 npm run test:web` shows the browser. `WEB_URL` selects another served build, and `BROWSER_CHANNEL` selects another installed compatible browser channel. Screenshots and the JSON report are written under `test-results/`.
 

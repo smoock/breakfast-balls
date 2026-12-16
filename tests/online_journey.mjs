@@ -3,8 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import courses from '../game/courses.json' with { type: 'json' };
 
 const url = process.env.WEB_URL || 'http://127.0.0.1:8061';
+// St Andrews exercises a repeated pin. Pass --course=magnolia for Augusta.
+const courseId = process.argv.find(arg => arg.startsWith('--course='))?.slice('--course='.length) ?? 'st_andrews';
+const challenge = courses.find(course => course.id === courseId);
+assert(challenge, `Unknown course: ${courseId}`);
 const artifacts = new URL('../test-results/', import.meta.url);
 await mkdir(artifacts, { recursive: true });
 // Opt-in for CPU-only Linux runners. Mesa's no-op driver runs the exported game
@@ -54,6 +59,12 @@ async function settledPair(expected, seat) {
   const revision = (await state(pages[seat])).online_revision;
   await wait(pages[1 - seat], revision => window.__breakfastBallsState?.online_revision === revision, revision);
   const snapshots = await Promise.all(pages.map(state));
+  for (const snapshot of snapshots) {
+    assert.equal(snapshot.course_id, challenge.id);
+    assert.deepEqual(snapshot.round_holes, challenge.challenge);
+    assert.equal(snapshot.hole_index, challenge.challenge[snapshot.round_position]);
+    assert.equal(snapshot.round_tees, 0);
+  }
   assert.deepEqual(snapshots[0].player_strokes, snapshots[1].player_strokes);
   assert.deepEqual(snapshots[0].player_scores, snapshots[1].player_scores);
   assert.deepEqual(snapshots[0].ball, snapshots[1].ball);
@@ -109,7 +120,37 @@ try {
   pass('the online picker unlocks Bengal Benedict with five maxed stats');
   await host.locator('#online-name').fill('ALPHA');
 
+  const selector = host.locator('#online-course');
+  const detail = host.locator('#online-course-detail');
+  assert.deepEqual(await selector.locator('option').allTextContents(), courses.map(course => course.name));
+  assert.equal(await selector.inputValue(), 'magnolia');
+  assert.equal(await selector.locator('option:checked').textContent(), 'Augusta National');
+  await host.locator('#online-holes').selectOption('18');
+  assert((await detail.innerText()).includes('7,565 yd · Masters'));
+  await host.locator('#online-tees').selectOption('1');
+  assert((await detail.innerText()).includes('6,365 yd · Member'));
+  await host.locator('#online-holes').selectOption('9');
+  await host.locator('#online-nine').selectOption('1');
+  for (const course of courses) {
+    await selector.selectOption(course.id);
+    const yards = course.holes.slice(9).reduce((sum, hole) => sum + hole[3], 0);
+    assert((await detail.innerText()).includes(yards.toLocaleString('en-US') + ' yd'));
+    assert.deepEqual(await host.locator('#online-tees option').allTextContents(), course.tees.map(name => name + ' tees'));
+    await host.locator('#online-preview').click();
+    assert.equal(await host.locator('#online-map-title').textContent(), course.name);
+    await host.locator('#online-map-image').evaluate(img => img.decode());
+    assert.equal(await host.locator('#online-map-image').getAttribute('src'), `course-${course.id}.png`);
+    await host.locator('#online-map-close').click();
+  }
+  await host.locator('#online-holes').selectOption('3');
+  await host.locator('#online-trio').selectOption('1');
+  await selector.selectOption('sawgrass');
+  assert((await detail.innerText()).includes('16–18'));
+  pass('all six online scorecards, tee choices, map previews and the selected featured route use course data');
+  await selector.selectOption(challenge.id);
   await host.locator('#online-mode').selectOption('2');
+  assert.equal(await host.locator('#online-tees').inputValue(), '0');
+  assert.equal(await host.locator('#online-trio').isVisible(), false);
   await host.locator('#online-create').click();
   await host.locator('#online-room-code').waitFor({ state: 'visible' });
   const code = (await host.locator('#online-room-code').textContent()).trim();
@@ -123,6 +164,19 @@ try {
   await guest.locator('#online-name').press('Enter');
   await guest.locator('#online-room-code').waitFor();
   assert.equal(await guest.locator('#online-room-code').textContent(), code);
+  const pinYards = challenge.challenge.reduce((sum, index) => sum + challenge.holes[index][2], 0);
+  for (const page of pages) {
+    const summary = await page.locator('#online-round-summary').innerText();
+    assert(summary.includes(challenge.name));
+    assert(summary.includes(challenge.tees[0] + ' tees'));
+    assert(summary.includes(pinYards + ' yd'));
+    assert(summary.includes('Pins ' + challenge.challenge.map(index => index + 1).join(', ')));
+  }
+  await guest.locator('#online-room-preview').click();
+  await guest.locator('#online-map-image').evaluate(img => img.decode());
+  assert.equal(await guest.locator('#online-map-title').textContent(), challenge.name);
+  await guest.locator('#online-map-close').click();
+  pass(`both players see ${challenge.name} and the same pins in the lobby`);
   await host.locator('#online-start:enabled').waitFor();
   assert.match(await host.locator('#online-roster').innerText(), /GUEST/);
   pass('pressing Enter on an invite joins the intended room');

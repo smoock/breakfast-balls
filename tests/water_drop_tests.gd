@@ -32,12 +32,11 @@ func run() -> void:
 		game.start_round()
 		game.wind = Vector2.ZERO
 		game.course.trees.clear()
-		game.course.ponds = [Vector4(0, -35, 20, 10)]
-		game.course.pond_levels = [game.course.base_height_at(0, -35)]
-		if scenario == "rolling creek":
-			game.course.ponds.clear()
-			game.course.pond_levels.clear()
-			game.course.creek_points = PackedVector2Array([Vector2(-30, -29.5), Vector2(30, -29.5)])
+		# Put a 40 m wide water strip 25 m ahead on the same mask as the real lakes.
+		var map = game.course.mapped
+		var near_corner := Vector2i(Vector2(-20,-25) - map.ORIGIN) * Vector2i(1,-1)
+		var metres := Vector2i(40, 9 if scenario == "rolling creek" else 20)
+		map.mask.fill_rect(Rect2i(near_corner * map.SCALE, metres * map.SCALE), map.WATER)
 		var origin: Vector3 = game.course.ground_point(0, 0, 0.22)
 		game.players[0].pos = origin
 		game._prepare_turn()

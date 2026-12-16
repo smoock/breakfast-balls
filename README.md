@@ -1,6 +1,6 @@
 # Breakfast Balls
 
-A playable native Godot 4.7 golf prototype: local hot-seat golf, playful golfers, tour-scale distances, and the Augusta-inspired 18-hole par-72 **Magnolia Pines**. No account, network connection, or downloaded assets are required to play.
+A native Godot 4.7.2 golf game with six 18-hole, par-72 courses, local hot-seat play and private online rooms. The starting course is **Augusta National**. All 108 holes can be played locally without an account or network connection.
 
 Download the [Mac and Windows playtest builds](https://github.com/smoock/breakfast-balls/releases/latest). No Godot or Blender installation is needed to play.
 
@@ -8,7 +8,18 @@ Download the [Mac and Windows playtest builds](https://github.com/smoock/breakfa
 
 ## Play
 
-Open `project.godot` in Godot and press **F6** with the main scene open, or **F5** to run the project. Choose 1–4 players, each golfer, Stroke Play or Skins, and a 3-, 9-, or 18-hole round. For a local three-hole round, choose **Random 3** or **Amen Corner**. The latter plays White Dogwood (11), Golden Bell (12) and Azalea (13) in order. On a phone, open **Set up round** for this choice. Online three-hole rounds still draw three distinct random holes. Nine-hole rounds offer Front 9 (1–9) or Back 9 (10–18). The eight starting golfers have distinct gameplay stats, shown as five segmented bars when choosing a player.
+Open `project.godot` in Godot and press **F5**. Choose **Change course** in the clubhouse. Select a course, preview the routing, pick a tee set and press **Select course**. On a keyboard use ↑ and ↓ to browse, ← and → for tees, Enter to confirm or Esc to cancel.
+
+| Course | Longer tees | Shorter tees | Featured three |
+| --- | ---: | ---: | --- |
+| Augusta National | Masters · 7,565 yd | Member · 6,365 yd | 11–13 · Amen Corner |
+| St Andrews Old Course | Black · 6,670 yd | Green · 6,044 yd | 16–18 |
+| Pebble Beach Golf Links | Blue · 6,801 yd | Gold · 6,471 yd | 6–8 |
+| Torrey Pines (South) | Black · 7,802 yd | Green · 6,635 yd | 2–4 |
+| TPC Sawgrass (Stadium) | The Players · 7,352 yd | Blue · 6,670 yd | 16–18 |
+| Pinehurst No. 2 | Blue · 6,961 yd | White · 6,307 yd | 16–18 |
+
+Choose 1–4 golfers for Stroke Play or Skins. Play **Random 3**, the course's featured three, the front or back nine, or a full 18. On phones, open **Set up round** for these choices. Online, the host chooses the course and tees. Short-game practice uses a central cup on Augusta’s 14th hole and restores the selected course when you leave.
 
 The clubhouse **Settings** menu contains tees, swing-input guidance, sound, Parsec remote play and guest timing. Close it with Done or Escape; closing the Parsec card returns to Settings. Practice stays directly accessible on the home screen.
 
@@ -94,13 +105,13 @@ Putter range, live estimated roll, travel and cup distance use feet. The full-st
 
 Medals use final distance from the cup. Earn medals on consecutive attempts to build a streak across stations. A miss or penalty breaks the streak. Best distances and longest streak stay on this device in `user://practice_drills.json`. Practice never changes round scores or shared club records.
 
-Choose tees in **Settings**. **Championship** preserves the existing course. **Club tees** move four par-4 starts forward along their current routing: hole 3 is 285 yards (was 350), hole 5 is 420 (495), hole 7 is 395 (450), and hole 14 is 375 (440). Other holes, hazards and greens retain their layout. Tee turf, markers, furniture, lies and the yardage book use the selected tee position. Listed yardages remain longitudinal routing baselines. Pin Challenge always uses championship tees.
+Use **Change course** or **Settings** to select tees. Championship and Club correspond to the longer and shorter cards listed above. Each tee set follows its published card. Augusta’s Member tees move forward on all 18 holes and some have different lines into the fairway. Tee turf, markers, lies and the yardage book move together. A hole's card distance follows its line of play, so a direct shot to a particular flag can be shorter or longer. Pin Challenge always uses the longer tees.
 
-The leaderboard is a shared club record book across browsers, native clients, and online rooms. Championship and Club tees have separate records. New eligible records sync to permanent server storage; offline clients retain pending submissions and retry, while the leaderboard labels cached results. Existing browser-only personal history is retained locally rather than automatically imported. Player names accept **1–5 letters**. See [LEADERBOARD.md](LEADERBOARD.md) for storage, validation, and test details.
+The leaderboard is a shared club record book across browsers, native clients, and online rooms. Each course and tee set has a separate book. New eligible records sync to permanent server storage. Offline clients retain pending submissions and retry, while the leaderboard labels cached results. Existing browser-only personal history is retained locally rather than automatically imported. Player names accept **1–5 letters**. See [LEADERBOARD.md](LEADERBOARD.md) for storage, validation, and test details.
 
-Scorecards show selected-tee yardage and par totals plus fixed hole handicap (stroke index) values. The 1–18 indexes in `Data.HOLE_HANDICAPS` are authored for fictional Magnolia Pines, shared by both tee sets, and retain their full-course values in shorter rounds. They are display-only; Stroke Play and Skins still use gross scores. Birdies use one circle, eagle or better two circles, bogeys one square, and double bogey or worse two squares; par is unmarked. See [golf scorecard markings](https://golf.com/instruction/golf-scoring-basics-pars-birdies-bogeys/) and [USGA stroke index guidance](https://www.usga.org/content/usga/home-page/handicapping/roh/Content/rules/Appendix%20E%20Stroke%20Index%20Allocation.htm). Pin Challenge also lists yardage and hole handicap.
+Scorecards show selected-tee yardage and par totals plus fixed hole handicap (stroke index) values. The stroke indexes in `game/courses.json` are specific to each course. Both tee sets and shorter rounds keep their full-course indexes. Stroke Play and Skins still use gross scores. Birdies use one circle, eagle or better two circles, bogeys one square, and double bogey or worse two squares. Par is unmarked. See [golf scorecard markings](https://golf.com/instruction/golf-scoring-basics-pars-birdies-bogeys/) and [USGA stroke index guidance](https://www.usga.org/content/usga/home-page/handicapping/roh/Content/rules/Appendix%20E%20Stroke%20Index%20Allocation.htm). Pin Challenge also lists yardage and hole handicap.
 
-The existing record book stays the championship book. Club tees have separate scores, longest drives and ace counts, stored alongside it under `club_tees` in `user://leaderboard.json`. The leaderboard offers tabs for both books. A tee choice is captured at the start of the round.
+Existing Augusta records, including rounds played as Magnolia Pines, keep their original keys in `user://leaderboard.json`, including `club_tees`. Other courses have their own entries under `courses`. Starting a round locks in the course and tees.
 
 Verification: `tests/feedback_tests.gd` covers saved guidance, both swing inputs, repeatable physical practice shots, safe state changes, tee geometry, Breakfast Balls from alternate tees, record persistence/isolation, and chip/pitch carry, height and rollout. `tests/feedback_visual_qa.gd` uses viewport keyboard and button events through the practice and normal-round journeys and captures screenshots to `/tmp/breakfast-feedback-*.png`. Run either with Godot `--path . --script res://tests/<name>.gd`; use `--headless` for the first. Human playtesting still decides whether the short-game feel is right.
 
@@ -108,7 +119,7 @@ Verification: `tests/feedback_tests.gd` covers saved guidance, both swing inputs
 
 In Stroke Play and Skins, each golfer may retry their first tee shot of the round once. After the ball settles (and after any replay), choose **PLAY IT** / Enter to keep it, or **BREAKFAST BALL** / B to return to the tee. The retry clears that shot and any water/OB penalty, keeps the same golfer and wind, and plays an egg-crack sound with a fresh-start message. The offer expires when you keep the shot; it cannot be saved for a later hole. The HUD marks **BREAKFAST BALL USED**, and the scorecard marks that golfer with an asterisk. Using a Breakfast Ball makes that golfer's round ineligible for club records. Opening-shot records are saved only after choosing to keep the shot, so discarded drives and aces never enter the record book.
 
-Choose **Pin Challenge** in the clubhouse for the closest-to-pin Diner Special. One to four golfers play holes **6, 12, and 16**, with one tee shot each per hole and the same wind for everyone. There are no mulligans or follow-up putts. A hole-out earns 100 points. Otherwise, finish on the green to earn `max(0, 100 - ceil(distance in feet))`, capped at 99; distance is measured at rest to the nearest tenth of a foot. Missed greens, water, and OB earn zero. The scorecard shows distance and points for each attempt. Highest total out of 300 wins; tied leaders share the win. Solo play shows your total, and **Another Serving** starts a fresh challenge with the same players. Challenge results do not affect the normal golf record book.
+Choose **Pin Challenge** in the clubhouse for the closest-to-pin Diner Special. Each golfer takes one shot at each of three pins in the same wind as their opponents. Augusta uses holes 6, 12 and 16. St Andrews has only two par threes, so its challenge plays 8, 11 and a second pin on 8. See [all pin routes](references/courses.md). There are no mulligans or follow-up putts. A hole-out earns 100 points. Otherwise, finish on the green to earn `max(0, 100 - ceil(distance in feet))`, capped at 99; distance is measured at rest to the nearest tenth of a foot. Missed greens, water, and OB earn zero. The scorecard shows distance and points for each attempt. Highest total out of 300 wins; tied leaders share the win. Solo play shows your total, and **Another Serving** starts a fresh challenge with the same players. Challenge results do not affect the normal golf record book.
 
 Run feature checks with `godot --headless --path . --script res://tests/breakfast_challenge_tests.gd`. They cover opening-shot decisions, penalties, record handling, replay return, and a full four-player challenge using ball physics. For rendered menu/result/scorecard checks, run `godot --path . --script res://tests/feature_visual_qa.gd`; screenshots are written to `/tmp/breakfast-*.png`. These checks supplement human playtesting of swing feel.
 
@@ -146,11 +157,15 @@ The chart does not specify a 4-hybrid or the three specialty wedges. The 4H uses
 
 ## Course and visual direction
 
-The routing builds on the project's earlier interpretation of [Today’s Golfer’s Augusta National course guide](https://www.todays-golfer.com/news-and-events/majors/the-masters/augusta-national-hole-by-hole-course-guide/). Each hole now has its botanical name, a nine-point line of play, a width and elevation profile, a contoured green and individual hazard groups. The championship card totals 7,565 yards. The engine measures each distance along the fairway centreline to the centre of the green, so the displayed distance to a particular flag can differ.
+All six courses use published scorecards, mapped holes and elevation surveys. See the [scorecards, photos and video references](references/courses.md) for each course and the [map authoring guide](references/course-maps.md) for how terrain, hazards, landmarks and local tests work. Shapes, tees, tree positions and pin locations are estimates. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL 1.0](game/courses/README.md).
+
+### Augusta National
+
+Start with **Amen Corner** to play White Dogwood, Golden Bell and Azalea in sequence. The Masters card measures 7,565 yards and the Member card measures 6,365. Both use flag locations estimated from the [Sunday 2026 hole sheet](https://pgatourmedia.pgatourhq.com/static-assets/page/files/tours/2026/pgatour/masterstournament/roundInfo/R4%20hole%20locations.pdf). The card follows the line of play to the middle of the green. A tucked flag, for example on the right side of 12, can make the actual shot longer.
 
 The middle of the round takes you down the steep left turn on 10 and past the pond on 11. The diagonal green on 12 demands a longer carry to its right side. The tributary follows the inside of 13 and then crosses in front. The crest on 15 hides the front pond, while the shelf on 16 feeds a ball toward the left side of the green. The drive on 18 starts between two close rows of pines before climbing to a two-tier green.
 
-The design is an unofficial interpretation. The slopes, cup positions, plantings, bridges and shorelines are estimates. Each hole loads separately. The editable values live in `game/layouts.gd`. The ground shader, ball physics and yardage book share the resulting course geometry.
+The [map builder](tools/build_course_maps.py) combines OpenStreetMap geometry, USGS terrain and canopy measurements with the published cards. Each hole loads separately. The rendered turf, shot physics and yardage book read the same surface map. A few metres around each pin are smoothed to keep putts playable. The manual leader boards show completed holes from your own group, using red for under par and green for over par.
 
 The grass material uses two scales of filtered grain, fine surface relief and mowing patterns specific to the cut. The pine straw texture combines needle colour and height, with the tree positions determining where beds meet the rough. Water uses moving normals, sky reflections and an approximation of reflected treetops from the canopy map. The three azalea colours and masonry bridge have editable Blender sources and single-surface GLB exports. Their generators are `tools/build_azalea_bank.py`, `tools/build_stone_bridge.py` and `tools/paint_pine_straw.py`.
 
@@ -158,7 +173,7 @@ The eight starting golfers have individual face shapes, hair, proportions and cl
 
 Open [the Blender master](game/assets/source_blender/golfer_tailoring.blend) to inspect the field and the bag. The display models share mesh data with the export sources. See the [golfer art guide](references/golfer-art.md) for renders, editing, export and gameplay checks. Godot loads the portable [golfer GLB](game/assets/models/tour_golfer.glb) directly.
 
-Magnolia Pines draws on Augusta’s pine corridors, azaleas, rolling terrain and greens. It is a fictional course unaffiliated with Augusta National, the Masters or Golden Tee. The playable woods include white pines, mature pines, oaks and birches. Their trunks determine ball deflections, fern placement and the ground shading under each canopy. The shot wind moves the leaves and pin flag. Distant trees share an atlas baked from those same models. The cloud panorama and turf grain use [CC0 photography from Poly Haven](https://polyhaven.com/license).
+The courses are unofficial recreations. The game is unaffiliated with Augusta National, the Masters or any of the represented clubs. The playable woods include white pines, mature pines, oaks and birches. Their trunks determine ball deflections, fern placement and the ground shading under each canopy. The shot wind moves the leaves and pin flag. Distant trees share an atlas baked from those same models. The cloud panorama and turf grain use [CC0 photography from Poly Haven](https://polyhaven.com/license).
 
 ## Development and verification
 
@@ -178,11 +193,11 @@ godot --path . --disable-vsync --fixed-fps 60 --resolution 1280x800 --audio-driv
 
 ### Continuous-surface visual revision
 
-The course now uses one continuous, smoothly shaded terrain mesh for turf, greens, recessed sand bowls and water. A shared material classifies those surfaces from the same hazard data used by ball physics, eliminating grass triangles, overlapping rims and fragmented shorelines. Fine sand/turf detail is distance-filtered. Hole 13 has a continuous creek channel; Hole 16's lake-side bunker has been moved slightly inland to preserve a grass bank. The yardage book follows the same hazard priority and creek path.
+The course now uses one continuous, smoothly shaded terrain mesh for turf, greens, recessed sand bowls and water. A shared material classifies those surfaces from the same hazard data used by ball physics, eliminating grass triangles, overlapping rims and fragmented shorelines. Fine sand/turf detail is distance-filtered. On 13 the tributary winds along the dogleg. The bunker beside the lake on 16 retains a narrow grass bank. The yardage book follows the same hazard priority and creek path.
 
 The procedural swing articulates hips, weight transfer, knees, a planted lead foot, trailing heel, constrained arms and target-facing follow-through. Fitted shirts, trousers and shoes move with the Blender rig. The game preserves club length and the existing 0.85-second impact timing. Corrected Blender tree origins and branch transforms remove detached branches.
 
-Repeatable review: `godot --path . --script tests/course_visual_audit.gd -- --output=/tmp/breakfast-audit`, then `python3 tools/audit_contact_sheets.py /tmp/breakfast-audit` (Pillow required). It captures all 18 holes, all 44 bunkers from overhead and low angles, water, player views, and a simulated swing sequence. `--holes=13,16` or `--motion-only` narrows a rerun. Retained results are in `screenshots/course-review/`. Run `tests/course_surface_tests.gd` headlessly for surface continuity, creek connectivity, every-hole tee shots, limb reach, foot contact and impact alignment. `tests/course_performance.gd` measures three fixed hardware-rendered views after warmup; headless simulation tests are not graphics benchmarks.
+Repeatable review: `godot --path . --script tests/course_visual_audit.gd -- --output=/tmp/breakfast-audit`, then `python3 tools/audit_contact_sheets.py /tmp/breakfast-audit` (Pillow required). It captures all 18 holes, nearby bunkers from overhead and low angles, water, player views, and a simulated swing sequence. `--holes=13,16` or `--motion-only` narrows a rerun. Retained results are in `screenshots/course-review/`. Run `tests/course_surface_tests.gd` headlessly for surface continuity, every-hole tee shots, limb reach, foot contact and impact alignment. `tests/course_performance.gd` measures three fixed hardware-rendered views after warmup; headless simulation tests are not graphics benchmarks.
 
 ### Swing and feedback revision 4
 

@@ -40,7 +40,7 @@ var previous_state: String = "aim"
 var player_count: int = 1
 var mode: int = 0
 const CLOSEST_TO_PIN: int = 2
-const CHALLENGE_HOLES: Array = [5,11,15]
+var course_index := 0
 var breakfast_offer: bool = false
 var pending_shot_records: Array = []
 var breakfast_flash: float = 0.0
@@ -332,15 +332,31 @@ func _track_shot_segment(old: Vector3) -> void:
 func tee_name(value: int) -> String:
 	return "Club tees" if value==1 else "Championship"
 
+func select_course(index: int) -> void:
+	if state != "menu" or online.active or index < 0 or index >= Data.COURSES.size(): return
+	course_index = index
+
+func challenge_holes() -> Array:
+	return Data.COURSES[course_index].challenge
+
 func record_book(value: int=-1) -> Dictionary:
 	var selected: int=round_tees if value<0 else value
-	if selected==0: return leaderboard
-	if not leaderboard.has("club_tees"): leaderboard["club_tees"]=_default_leaderboard()
-	return leaderboard["club_tees"]
+	# Existing saves keep both Magnolia books at their original paths.
+	var book := leaderboard
+	if course_index != 0:
+		var key: String = Data.COURSES[course_index].id
+		if not leaderboard.has("courses"): leaderboard.courses = {}
+		if not leaderboard.courses.has(key): leaderboard.courses[key] = _default_leaderboard()
+		book = leaderboard.courses[key]
+	if selected == 0: return book
+	if not book.has("club_tees"): book.club_tees = _default_leaderboard()
+	return book.club_tees
 
 func start_practice() -> void:
 	if online.active or practice_active: return
-	practice_settings={"mode":mode,"player_count":player_count,"round_length":round_length,"nine_side":nine_side,"remote":remote_timing_enabled}
+	practice_settings={"course":course_index,"mode":mode,"player_count":player_count,"round_length":round_length,"nine_side":nine_side,"remote":remote_timing_enabled}
+	# The three practice stations are calibrated on Chinese Fir.
+	course_index = 0
 	drills.load_bests()
 	drills.begin()
 	practice_active=true; mode=0; player_count=1; round_length=1; remote_timing_enabled=false
@@ -370,6 +386,7 @@ func retry_practice(keep_setup: bool=true) -> void:
 func return_to_menu() -> void:
 	if online.active: return
 	if practice_active:
+		course_index = practice_settings.course
 		mode=practice_settings.mode; player_count=practice_settings.player_count
 		round_length=practice_settings.round_length; nine_side=practice_settings.nine_side
 		remote_timing_enabled=practice_settings.remote
@@ -849,8 +866,8 @@ func start_round() -> void:
 	breakfast_offer=false; pending_shot_records.clear(); breakfast_flash=0.0
 	if mode==CLOSEST_TO_PIN: round_length=3
 	if practice_active: round_holes=[13]
-	elif mode==CLOSEST_TO_PIN: round_holes=CHALLENGE_HOLES.duplicate()
-	elif round_length==3 and amen_corner and not online.active: round_holes=[10,11,12]
+	elif mode==CLOSEST_TO_PIN: round_holes=challenge_holes().duplicate()
+	elif round_length==3 and amen_corner: round_holes=Data.COURSES[course_index].trio.duplicate()
 	else: round_holes=select_round_holes(round_length,nine_side)
 	round_position=0; hole_index=round_holes[0]
 	if mode==1 and player_count<2: player_count=2
@@ -867,10 +884,20 @@ func select_round_holes(count: int,side: int) -> Array:
 		if count==3: holes.shuffle(); holes=holes.slice(0,3)
 	return holes
 
+func build_current_hole() -> void:
+	# The Old Course has just two short holes. Its final challenge visits the
+	# eighth again, playing to the other side of the shared putting surface.
+	var alternate: bool = mode == CLOSEST_TO_PIN and round_position == 2 and round_holes[0] == hole_index
+	# Practice uses its own central cup on Chinese Fir so all three fixed
+	# stations retain the intended lies when the tournament flag moves.
+	course.build(hole_index, round_tees, course_index, alternate or practice_active)
+	if not course.boards.is_empty() and mode != CLOSEST_TO_PIN and not practice_active:
+		preload("res://game/augusta_boards.gd").post_scores(course.boards, players, round_holes)
+
 func start_hole() -> void:
 	breakfast_offer=false; pending_shot_records.clear()
 	online.recap=""
-	course.build(hole_index,round_tees)
+	build_current_hole()
 	wind=Vector2(sin(hole_index*2.6+0.7),cos(hole_index*1.7))*float(3+hole_index%7)
 	for p in players:
 		p.strokes=0; p.pos=course.tee; p.done=false; p.challenge_shot={}
@@ -908,7 +935,7 @@ func _prepare_turn() -> void:
 func _set_initial_aim() -> void:
 	var pin: Vector3 = course.pin - ball_pos
 	aim = atan2(pin.x, -pin.z)
-	if practice_active or club != 0 or Data.HOLES[hole_index][1] == 3 or not ball_pos.is_equal_approx(course.tee):
+	if practice_active or club != 0 or Data.holes(course_index)[hole_index][1] == 3 or not ball_pos.is_equal_approx(course.tee):
 		return
 	# Keep the flag in play on drivable par 4s, allowing 10% for rollout.
 	var carry := club_range() * YARD
@@ -957,6 +984,7 @@ func _recommended_club() -> int:
 func lie_factor(for_club: int=-1) -> float:
 	match course.lie_at(ball_pos):
 		"FIRST CUT": return 0.92
+		"NATIVE SAND": return 0.76
 		"SECOND CUT": return 0.8
 		"BUNKER": return 0.68 if (club if for_club<0 else for_club)>=9 else 0.42
 	return 1.0
@@ -979,7 +1007,7 @@ func pressure_reason() -> String:
 	if mode==1 and skin_pot>=2: return "CARRYOVER SKIN"
 	var strokes: int=players[player_index].strokes
 	if club==13 and course.lie_at(ball_pos)=="GREEN" and strokes>0:
-		var relative: int=strokes+1-Data.HOLES[hole_index][1]
+		var relative: int=strokes+1-Data.holes(course_index)[hole_index][1]
 		if relative<0: return "BIRDIE PUTT" if relative==-1 else "EAGLE PUTT" if relative==-2 else "ALBATROSS PUTT"
 	return ""
 
@@ -993,7 +1021,9 @@ func roll_resistance(lie: String) -> float:
 	match lie:
 		"GREEN": return 1.3
 		"BRIDGE": return 1.6
+		"ROAD": return 1.1
 		"FIRST CUT": return 3.5
+		"NATIVE SAND": return 5.8
 		"SECOND CUT": return 5.0
 		"BUNKER": return 9.0
 	return 2.8
@@ -1018,6 +1048,7 @@ func putt_launch_speed(distance: float,direction: Vector3) -> float:
 func contact_difficulty() -> float:
 	match course.lie_at(ball_pos):
 		"FIRST CUT": return 1.25
+		"NATIVE SAND": return 1.70
 		"SECOND CUT": return 1.60
 		"BUNKER": return 1.90
 	return 1.0
@@ -1125,6 +1156,7 @@ func _step_flight(delta: float) -> void:
 			velocity+=ShotGuide.flight_acceleration(wind,flight_gravity)*dt
 			ball_pos+=velocity*dt
 			var ground: float=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
+			if not course.walls.is_empty(): _resolve_walls(old)
 			_resolve_trees(old)
 			_track_shot_segment(old)
 			if ball_pos.y<=ground:
@@ -1148,6 +1180,7 @@ func _step_flight(delta: float) -> void:
 			velocity=ShotGuide.roll_velocity(course,ball_pos,velocity,roll_resistance(lie),dt)
 			ball_pos+=velocity*dt
 			ball_pos.y=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
+			if not course.walls.is_empty(): _resolve_walls(old)
 			_resolve_trees(old)
 			_track_shot_segment(old)
 			if _roll_drops(old): _sink(); break
@@ -1168,6 +1201,29 @@ func _roll_drops(old: Vector3) -> bool:
 	# the cup's width to fall, so it has to cross closer to the centre.
 	var pace_sq := velocity.length_squared() / (PUTT_MAX_ENTRY_SPEED * PUTT_MAX_ENTRY_SPEED)
 	return offset_sq < PUTT_CAPTURE_RADIUS * PUTT_CAPTURE_RADIUS * (1.0 - pace_sq)
+
+func _resolve_walls(old: Vector3) -> void:
+	var a:=Vector2(old.x,old.z)
+	var b:=Vector2(ball_pos.x,ball_pos.z)
+	# Stone coping follows the terrain. Raised panels and posts have
+	# explicit heights so a low ball can roll under a scoring tower.
+	for wall in course.walls:
+		var point := Geometry2D.get_closest_point_to_segment(b,wall[0],wall[1])
+		var crossing = Geometry2D.segment_intersects_segment(a,b,wall[0],wall[1])
+		if crossing != null:
+			point = crossing
+		elif b.distance_squared_to(point)>0.36*0.36: continue
+		if wall.size() == 4:
+			if ball_pos.y < wall[2] or ball_pos.y > wall[3]: continue
+		elif ball_pos.y>course.height_at(point.x,point.y)+1.55: continue
+		var normal: Vector2 = (wall[1]-wall[0]).orthogonal().normalized()
+		if normal.dot(a-point)<0: normal = -normal
+		var horizontal := Vector2(velocity.x,velocity.z)
+		if horizontal.dot(normal)<0:
+			horizontal = horizontal.bounce(normal)*0.62
+			velocity.x=horizontal.x; velocity.z=horizontal.y
+			b = point + normal*0.37
+			ball_pos.x=b.x; ball_pos.z=b.y
 
 func _resolve_trees(old: Vector3) -> void:
 	const CANOPY_RADIUS: float=3.5
@@ -1239,7 +1295,7 @@ func _penalty(reason: String) -> void:
 	_finish_shot(reason+" · +1 PENALTY", shot_comment("PENALTY")+" · "+relief)
 
 func _sink() -> void:
-	if sound_enabled: audio.sink(practice_active or players[player_index].strokes<=Data.HOLES[hole_index][1])
+	if sound_enabled: audio.sink(practice_active or players[player_index].strokes<=Data.holes(course_index)[hole_index][1])
 	if practice_active:
 		ball_pos=course.pin; _sync_ball_visual(); ball.visible=false; _finish_shot("IN THE CUP!", shot_measurements()+" · Right in the cup."); return
 	ball_pos=course.pin; _sync_ball_visual(); ball.visible=false; velocity=Vector3.ZERO
@@ -1248,10 +1304,10 @@ func _sink() -> void:
 		_begin_replay("BULLSEYE · 100 POINTS")
 		return
 	players[player_index].done=true
-	result_title=Data.score_name(players[player_index].strokes,Data.HOLES[hole_index][1])
+	result_title=Data.score_name(players[player_index].strokes,Data.holes(course_index)[hole_index][1])
 	result_detail="%d strokes · %s" % [players[player_index].strokes,shot_comment("HOLED")]
 	state="result"; result_time=0; trail.append(ball_pos)
-	var par: int=Data.HOLES[hole_index][1]
+	var par: int=Data.holes(course_index)[hole_index][1]
 	var origin_yards: float=Vector2(shot_origin.x-course.pin.x,shot_origin.z-course.pin.z).length()/YARD
 	var reason: String=""
 	if players[player_index].strokes==1:
@@ -1275,7 +1331,7 @@ func _finish_shot(title: String="", detail: String="") -> void:
 		if title.is_empty():
 			title=drills.finish_label(shot_origin, course.pin, ball_pos, feet)
 			detail="%s · %s" % [shot_measurements(), drills.next_goal(practice_station,feet)]
-	if not practice_active and players[player_index].strokes>=Data.HOLES[hole_index][1]+5:
+	if not practice_active and players[player_index].strokes>=Data.holes(course_index)[hole_index][1]+5:
 		players[player_index].done=true
 		title="PICKUP · BREAKFAST IS WAITING"
 		detail="Maximum score: par + 5. On to the next hole."
@@ -1468,7 +1524,7 @@ func total_score(i: int) -> int:
 func relative_score(i: int) -> String:
 	if mode==CLOSEST_TO_PIN: return "%d PTS"%total_score(i)
 	var par: int=0
-	for h in range(players[i].scores.size()): par+=Data.HOLES[round_holes[h]][1]
+	for h in range(players[i].scores.size()): par+=Data.holes(course_index)[round_holes[h]][1]
 	var d: int=total_score(i)-par
 	return "E" if d==0 else "%+d" % d
 

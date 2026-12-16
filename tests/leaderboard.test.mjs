@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { LeaderboardService, roomRecordEvents } from '../server/leaderboard.mjs';
 import { MemoryLeaderboardStore, RedisLeaderboardStore } from '../server/leaderboard-store.mjs';
 import { RoomService } from '../server/rooms.mjs';
+import courses from '../game/courses.json' with { type: 'json' };
 const event = (overrides = {}) => ({ id: randomBytes(16).toString('hex'), kind: 'longest_drive', value: 280, name: 'JO', tees: 0, ...overrides });
 const post = (service, events) => service.handle({ op: 'submit', events });
 
@@ -28,6 +29,59 @@ test('retry after a lost response counts each ace once and rejects event ID reus
   const { boards } = await service.handle({ op: 'read' });
   assert.equal(boards.championship.hole_in_ones.value, 1);
   assert.equal(boards.championship.hole_in_ones.name, 'A');
+});
+test('each course keeps both tee books and per-player ace counts, including legacy receipts for Augusta', async () => {
+  const service = new LeaderboardService(new MemoryLeaderboardStore());
+  const legacy = event({ kind: 'hole_in_ones', value: 1 });
+  await post(service, [legacy]);
+  for (const [index, { id }] of courses.entries()) {
+    const ace = index === 0 ? legacy : event({ kind: 'hole_in_ones', value: 1 });
+    const first = { ...ace, course_id: id };
+    const club = event({ kind: 'course_total', value: 70 + index, tees: 1, course_id: id });
+    const result = await service.handle({ op: 'submit_course', course_id: id, events: [first, club] });
+    assert.equal(result.course_id, id);
+    assert.equal(result.boards.championship.hole_in_ones.detail, 'JO · 1 career ace');
+  }
+  for (const [index, { id }] of courses.entries()) {
+    const { boards } = await service.handle({ op: 'read', course_id: id });
+    assert.equal(boards.club.course_total.value, 70 + index);
+    assert.equal(boards.championship.course_total.value, 999);
+    assert.equal(boards.championship.hole_in_ones.value, 1);
+    assert.equal(boards.club.hole_in_ones.value, 0);
+  }
+  await assert.rejects(service.handle({ op: 'submit_course', course_id: 'sawgrass', events: [legacy] }), e => e.status === 409);
+  const saved = await service.handle({ op: 'read' });
+  assert.equal(saved.course_id, 'magnolia');
+  assert.equal(saved.boards.club.course_total.value, 70);
+});
+
+test('invalid course IDs and mixed-course batches are rejected before writing', async () => {
+  const service = new LeaderboardService(new MemoryLeaderboardStore());
+  for (const course_id of [null, 0, '__proto__', 'fake', ['st_andrews']]) {
+    await assert.rejects(service.handle({ op: 'read', course_id }), e => e.error === 'invalid_course');
+  }
+  await assert.rejects(service.handle({ op: 'submit_course', events: [event()] }), e => e.error === 'invalid_course');
+  const mixed = [event({ course_id: 'sawgrass' }), event({ course_id: 'pinehurst_2' })];
+  await assert.rejects(service.handle({ op: 'submit_course', course_id: 'sawgrass', events: mixed }), e => e.error === 'invalid_record');
+  assert.equal((await service.handle({ op: 'read', course_id: 'sawgrass' })).boards.championship.longest_drive.value, 0);
+});
+
+test('Redis keys preserve original books and isolate course boards and ace counts with shared receipt checks', async () => {
+  const commands = [];
+  class CaptureStore extends RedisLeaderboardStore {
+    async rateLimit() { return true; }
+    async command(command) {
+      commands.push(command);
+      return command[0] === 'GET' ? null : command.at(-1);
+    }
+  }
+  const service = new LeaderboardService(new CaptureStore({ url: 'https://test.upstash.io', token: 'test' }));
+  await post(service, [event()]);
+  await service.handle({ op: 'submit_course', course_id: 'torrey_south', events: [event()] });
+  await service.handle({ op: 'read', course_id: 'torrey_south' });
+  assert.deepEqual(commands[0].slice(3, 6), ['bb:records:v1', 'bb:records:receipts:v1', 'bb:records:aces:v1']);
+  assert.deepEqual(commands[1].slice(3, 6), ['bb:records:v1:torrey_south', 'bb:records:receipts:v1', 'bb:records:aces:v1:torrey_south']);
+  assert.deepEqual(commands[2], ['GET', 'bb:records:v1:torrey_south']);
 });
 test('reject malformed records and rate-limit writes', async () => {
   const service = new LeaderboardService(new MemoryLeaderboardStore());
@@ -97,7 +151,21 @@ test('Redis executes atomic Lua writes, deduplication, and persistence', { skip:
     assert.equal(boards.championship.hole_in_ones.value,1);
     assert.equal(boards.championship.longest_drive.value,320);
     await assert.rejects(post(service,[{...ace,name:'Z'}]),e=>e.status===409);
+    for (const [i, course] of courses.slice(1).entries()) {
+      const course_id = course.id;
+      const events = [event({ course_id, kind: 'hole_in_ones', value: 1 }),
+        event({ course_id, tees: 1, value: 275 + i })];
+      const update = { op: 'submit_course', course_id, events };
+      await Promise.all([service.handle(update), service.handle(update)]);
+      const result = await service.handle({ op: 'read', course_id });
+      assert.equal(result.boards.championship.hole_in_ones.value, 1);
+      assert.equal(result.boards.championship.longest_drive.value, 0);
+      assert.equal(result.boards.club.longest_drive.value, 275 + i);
+      await assert.rejects(service.handle({ ...update, events: [{ ...ace, course_id }] }), e => e.status === 409);
+    }
+    assert.deepEqual((await service.handle({ op: 'read' })).boards, boards);
   } finally {
-    await store.command(['DEL','bb:records:v1','bb:records:receipts:v1','bb:records:aces:v1']);
+    const extra = courses.slice(1).flatMap(({ id }) => [`bb:records:v1:${id}`, `bb:records:aces:v1:${id}`]);
+    await store.command(['DEL','bb:records:v1','bb:records:receipts:v1','bb:records:aces:v1', ...extra]);
   }
 });

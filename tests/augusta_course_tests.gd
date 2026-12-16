@@ -7,6 +7,20 @@ const Data = preload("res://game/data.gd")
 const YARD := 0.9144
 const YARDS := [445, 585, 350, 240, 495, 180, 450, 570, 460,
 	495, 520, 155, 545, 440, 550, 170, 450, 465]
+const MEMBER_YARDS := [365, 515, 340, 170, 400, 165, 330, 480, 395,
+	450, 400, 145, 455, 380, 475, 145, 370, 385]
+# Interior points on the hole's own sand, in metres from the green center.
+# Adjacent holes are also playable and their bunkers remain in the map.
+const SAND := [
+	[[-9,135],[-14,13]], [[100,229],[14,-1],[-5,18]],
+	[[-37,99],[-28,104],[-31,91],[-33,75],[-23,0]], [[-20,9],[4,15]],
+	[[-15,-12],[32,158],[33,178]], [[-7,23]],
+	[[6,-11],[15,11],[1,13],[-15,-10],[-12,10]], [[10,251]], [[0,17],[-14,11]],
+	[[14,10],[23,78]], [[9,-17]], [[-3,-12],[3,-16],[1,9]],
+	[[1,31],[-18,7],[-19,-15],[-12,-24]], [], [[20,11]],
+	[[14,18],[-15,-1],[12,-13]], [[6,14],[-14,13]], [[-65,136],[-61,116],[-16,22],[12,10]]
+]
+const GREENSIDE := [1,2,1,2,1,1,5,0,2,1,1,3,4,0,1,3,2,2]
 var course := Course.new()
 var checks := 0
 var failures := 0
@@ -45,8 +59,7 @@ func check_route(tees: int = 0) -> void:
 	var yards := Data.hole_yards(course.hole_index, tees)
 	var error := absf(metres / YARD - yards)
 	max_error = maxf(max_error, error)
-	if tees == 0:
-		check(yards == YARDS[course.hole_index], "championship yardage")
+	check(yards == (YARDS if tees == 0 else MEMBER_YARDS)[course.hole_index], "published tee yardage")
 	check(error < 0.1, "route %.2f yd should measure %d yd" % [metres / YARD, yards])
 	check(previous.distance_to(course.green_center) < 0.01, "route reaches green center")
 	check(course.lie_at(course.tee) == "TEE", "starts on the tee")
@@ -54,86 +67,118 @@ func check_route(tees: int = 0) -> void:
 	for side in [Vector2.LEFT, Vector2.RIGHT]:
 		check(absf(height(tee + side * 5.0) - height(tee)) < 0.01, "level tee markers")
 
+func outline(ring: Array) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for i in range(0, ring.size(), 2):
+		points.append(course.green_center + Vector2(ring[i], ring[i+1]) * 0.1)
+	return points
+
 func check_green() -> void:
 	var cup := Vector2(course.pin.x, course.pin.z)
-	var uv := course.green_uv(cup)
-	check(lie(cup) == "GREEN" and uv.length() < 1.0, "cup on putting surface")
+	check(cup.distance_to(course.green_center) > 2.5, "tournament cup is separate from yardage target")
+	check(lie(cup) == "GREEN", "cup on putting surface")
 	check(absf(height(cup) + 0.1 - course.pin.y) < 0.001, "cup seated on terrain")
-	check(course.green_point(uv).distance_to(cup) < 0.01, "cup survives green projection")
-	for i in 8:
-		var rim := Vector2.from_angle(TAU * i / 8.0)
-		check(lie(cup + rim * 1.5) == "GREEN", "clear putting surface around cup")
-		check(course.green_bounds.has_point(course.green_point(rim)), "bounds contain rim")
-		check(lie(course.green_point(rim * 1.04)) != "GREEN", "outside rim is off green")
-	# Match the terrain samples used for roll. Strong transitions should sit
-	# between shelves, leaving the actual hole on a playable grade.
+	var rim := outline(course.layout.green[0])
+	for vertex in rim:
+		check(course.green_bounds.grow(0.01).has_point(vertex), "bounds contain green outline")
+	for i in 16:
+		var direction := Vector2.from_angle(TAU * i / 16.0)
+		var edge := cup + direction * 1.5
+		check(lie(edge) == "GREEN", "clear putting surface around cup")
+		for step in 200:
+			if lie(edge) != "GREEN": break
+			edge += direction * 0.25
+		check(lie(edge) != "GREEN", "leaving the putting surface changes lie")
+		var distance := INF
+		for j in rim.size():
+			var closest := Geometry2D.get_closest_point_to_segment(edge, rim[j-1], rim[j])
+			distance = minf(distance, edge.distance_to(closest))
+		check(distance < 0.45, "ball exits within the scan step plus half a mask cell of the edge")
+	# Match the terrain samples used for roll. Keep the hole on a playable grade.
 	var dx := Vector2(0.3, 0)
 	var dz := Vector2(0, 0.3)
 	var grade := Vector2(height(cup+dx)-height(cup-dx), height(cup+dz)-height(cup-dz)).length() / 0.6
 	max_grade = maxf(max_grade, grade)
-	check(grade <= 0.05, "cup sits on %.2f%% grade" % (100 * grade))
+	check(grade <= 0.025, "cup sits on %.2f%% grade" % (100 * grade))
 
 func check_hole(number: int) -> void:
 	var center := course.green_center
 	var climb := height(center) - height(route(0.0))
+	var greenside := 0
+	for ring in course.layout.get("bunker", []):
+		var polygon := outline(ring)
+		var average := Vector2.ZERO
+		for p in polygon: average += p
+		var offset := (average / polygon.size() - center).abs()
+		if offset.x < 26 and offset.y < 33: greenside += 1
+	check(greenside == GREENSIDE[number-1], "greenside bunker count")
+	for sample in SAND[number-1]:
+		check(lie(center + Vector2(sample[0], sample[1])) == "BUNKER", "mapped sand at %s" % str(sample))
 	match number:
 		1:
-			check(climb > 5 and center.x > 20, "uphill right bend")
+			check(climb > 3 and route(0.5).x < -15, "uphill right bend")
 		2:
-			check(center.x < -80 and climb < -12, "downhill left sweep")
+			check(route(0.5).x > 70 and climb < -24, "downhill left sweep")
 		3:
-			check(lie(center + Vector2(-14, 6)) == "BUNKER" and course.bunkers.size() == 5, "left trap and four driving bunkers")
+			check(climb > 3 and route(0.5).x < 0, "short, rising right turn")
 		4:
-			check(climb < -4 and course.bunkers.size() == 2, "downhill par three between bunkers")
+			check(climb < -7, "downhill par three between bunkers")
 		5:
-			check(climb > 12 and lie(route(0.6) + Vector2.LEFT * 17) == "BUNKER", "inside of rising left turn guarded by sand")
+			check(route(0.5).x > 40 and height(center) > height(route(0.375)) + 5, "rising left turn guarded by sand")
 		6:
-			check(climb < -8 and height(center + Vector2(8,-4)) > height(center) + 0.5, "high tee and raised back-right shelf")
+			check(climb < -6 and height(center + Vector2(7,-4)) > height(center + Vector2(-7,4)) + 0.5, "high tee and raised back-right shelf")
 		7:
-			check(course.fairway_width(route(0.6).y) < 16 and course.bunkers.size() == 5, "narrow drive and five greenside traps")
+			check(course.fairway_width(route(0.625).y) < 16 and climb > 3, "narrow drive to a raised green")
 		8:
-			check(climb > 20 and height(center + Vector2(-16, 9)) > height(center) + 1, "climb to a mounded target")
+			check(climb > 17, "steep climb to a mounded target")
 		9:
-			var valley := height(route(0.62))
-			check(valley < height(route(0.0)) - 15 and valley < height(center) - 12, "valley before steep approach")
-			check(height(center) > height(center + Vector2(0,14)) + 1, "false front")
+			var valley := INF
+			for station in range(40,91): valley = minf(valley, height(route(station / 100.0)))
+			check(valley < height(route(0.0)) - 12 and valley < height(center) - 5, "valley before steep approach")
+			check(height(center) > height(center + Vector2(0,14)) + 0.5, "false front")
 		10:
-			check(climb < -28 and center.x < -80, "long downhill bend")
-			check(lie(route(0.83)) == "BUNKER", "central cross bunker")
+			check(climb < -28 and route(0.5).x > 45, "long downhill bend")
 		11:
-			check(lie(center + Vector2(-20, 4)) == "WATER", "pond tight on left")
-			check(lie(center + Vector2(20, 10)) == "FAIRWAY", "dry bailout right")
+			check(lie(center + Vector2(-20,4)) == "WATER", "pond tight on left")
+			check(lie(center + Vector2(20,10)) == "FAIRWAY", "dry bailout right")
 		12:
-			check(course.green_point(Vector2.RIGHT).y < course.green_point(Vector2.LEFT).y - 6, "right end requires longer carry")
-			check(lie(center + Vector2(0, 23)) == "WATER" and course.bunkers.size() == 3, "creek crossing and three traps")
+			check(lie(center + Vector2(9,8)) == "WATER" and lie(center + Vector2(-9,8)) == "GREEN", "right end requires longer carry")
+			check(lie(center + Vector2(0,23)) == "WATER", "Rae's Creek crossing")
+			check(course.pin.x > 9 and course.pin.z < center.y-5, "Sunday pin over the creek on the right")
 		13:
+			check(route(0.5).x > 110, "strong left turn")
+			for offset in [Vector2(93.5,173),Vector2(38,80),Vector2(15,50),Vector2(11,28),Vector2(21,20),Vector2(17,0)]:
+				check(lie(center + offset) == "WATER", "tributary wraps the bend and approach")
 			var elbow := route(0.56)
-			check(lie(elbow + Vector2.LEFT * (course.fairway_width(elbow.y) + 6)) == "WATER", "stream hugs inside bend")
 			check(height(elbow + Vector2.RIGHT * 10) - height(elbow + Vector2.LEFT * 10) > 0.8, "fairway feeds toward stream")
-			check(lie(center + Vector2(0, 20)) == "WATER", "stream wraps across approach")
 		14:
-			check(course.bunkers.is_empty() and height(center + Vector2.RIGHT * 10) > height(center + Vector2.LEFT * 10) + 1, "bunkerless contoured green")
+			# The neighbouring tees and greens have sand. Stay on Chinese Fir.
+			for ring in course.layout.bunker:
+				for vertex in outline(ring):
+					if vertex.y < center.y-30 or vertex.y > 0: continue
+					check(absf(vertex.x - course.center_x(vertex.y)) > 25, "no bunkers along the fourteenth")
+			check(height(center + Vector2.LEFT * 7) > height(center + Vector2.RIGHT * 7) + 0.6, "contoured green slopes right")
 		15:
-			check(height(route(0.38)) > height(center) + 12, "downhill approach after crest")
-			check(lie(center + Vector2(0, 30)) == "WATER" and lie(center + Vector2(0,-48)) == "WATER", "water short and long")
+			check(height(route(0.38)) > height(center) + 6, "downhill approach after crest")
+			check(lie(center + Vector2(0,30)) == "WATER" and lie(center + Vector2(0,-60)) == "WATER", "water short and long")
 		16:
+			check(course.pin.x < -8 and course.pin.z < center.y-3, "Sunday pin by the left bunker")
 			check(lie(route(0.5)) == "WATER", "tee-to-green line crosses the lake")
-			check(height(center + Vector2.RIGHT * 7) > height(center + Vector2.LEFT * 7) + 1, "right shelf feeds left basin")
+			check(height(center + Vector2.RIGHT * 7) > height(center + Vector2.LEFT * 7) + 0.45, "right shelf feeds left basin")
 		17:
-			check(climb > 8 and course.bunkers.size() == 2, "raised green with two traps")
+			check(climb > 8, "raised green with two traps")
 		18:
-			check(climb > 16 and center.x > 60, "uphill right finish")
-			check(height(center + Vector2.UP * 6) - height(center + Vector2.DOWN * 6) > 0.8, "upper back tier")
-	if number in [12, 13, 15]:
-		check(not course.bridges.is_empty(), "footbridge present")
-		for bridge: Vector4 in course.bridges:
-			var mid := Vector2(bridge.x, bridge.y)
-			var half := Vector2(bridge.z, bridge.w)
-			check(lie(mid-half) != "WATER" and lie(mid+half) != "WATER", "footbridge spans two dry banks")
-			check(course.terrain_lie_at(Vector3(mid.x,0,mid.y))=="WATER", "channel under the deck")
-			check(lie(mid)=="BRIDGE" and height(mid)>course.terrain_height_at(mid.x,mid.y)+0.3, "ball can land on the deck")
-			for side in [-1.0,1.0]:
-				check(lie(mid+side*half.orthogonal().normalized()*1.5)=="WATER", "both sides of bridge remain water")
+			check(climb > 16 and route(0.5).x < -35, "uphill right finish")
+			check(height(center + Vector2.UP * 7) - height(center + Vector2.DOWN * 7) > 0.45, "upper back tier")
+	check(course.bridges.size() == {12:2, 13:2, 15:1}.get(number, 0), "mapped crossings")
+	for bridge: Vector4 in course.bridges:
+		var mid := Vector2(bridge.x, bridge.y)
+		var half := Vector2(bridge.z, bridge.w)
+		check(lie(mid-half) != "WATER" and lie(mid+half) != "WATER", "footbridge spans two dry banks")
+		check(course.terrain_lie_at(Vector3(mid.x,0,mid.y)) == "WATER", "channel under the deck")
+		check(lie(mid) == "BRIDGE" and height(mid) > course.terrain_height_at(mid.x,mid.y) + 0.3, "ball can land on the deck")
+		for side in [-1.0,1.0]:
+			check(lie(mid + side * half.orthogonal().normalized() * 1.5) == "WATER", "both sides of bridge remain water")
 
 func run() -> void:
 	root.add_child(course)
@@ -143,12 +188,11 @@ func run() -> void:
 		check_green()
 		check_hole(index + 1)
 		await process_frame
-		if Data.CLUB_TEE_ADVANCE[index] > 0:
-			var original_pin := course.pin
-			course.build(index, 1)
-			check_route(1)
-			check(course.pin.is_equal_approx(original_pin), "club tees preserve the target")
-			await process_frame
+		var original_pin := course.pin
+		course.build(index, 1)
+		check_route(1)
+		check(course.pin.is_equal_approx(original_pin), "Member tees preserve the target")
+		await process_frame
 	course.free()
 	print("AUGUSTA_COURSE_TESTS: %d checks, %d failures, max error %.3f yd, max cup grade %.2f%%" % [checks, failures, max_error, max_grade * 100])
 	quit(1 if failures else 0)

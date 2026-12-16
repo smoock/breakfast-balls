@@ -40,25 +40,25 @@ func run() -> void:
 		game.golfer.hide(); game.ball.hide(); game.marker.hide()
 		var pin: Vector3=game.course.pin
 		await capture("%02d-green"%[hole+1],pin,Vector3(28,36,48))
-		var focus: Vector3=pin
-		if not game.course.bunkers.is_empty():
-			var e: Vector4=game.course.bunkers[0]
-			focus=game.course.ground_point(e.x,e.y)
-		await capture("%02d-bunker"%[hole+1],focus,Vector3(11,12,17))
-		for index in range(game.course.bunkers.size()):
-			var e: Vector4=game.course.bunkers[index]
-			var center: Vector3=game.course.ground_point(e.x,e.y)
-			var radius: float=maxf(e.z,e.w)
-			await capture("%02d-sand-%02d"%[hole+1,index+1],center,Vector3(radius*0.75,radius*1.25,radius*1.5))
-			await capture("%02d-lip-%02d"%[hole+1,index+1],center,Vector3(radius*0.3,3.5,radius+6.0))
+		var index := 0
+		for ring in game.course.layout.bunker:
+			var bounds := Rect2(Vector2(ring[0],ring[1])*0.1,Vector2.ZERO)
+			for at in range(2,ring.size(),2):
+				bounds = bounds.expand(Vector2(ring[at],ring[at+1])*0.1)
+			var pos: Vector2 = game.course.green_center + bounds.get_center()
+			if absf(pos.x-game.course.center_x(pos.y))>40 or pos.y>0 or pos.y<pin.z-40: continue
+			var center: Vector3=game.course.ground_point(pos.x,pos.y)
+			var radius: float=maxf(bounds.size.x,bounds.size.y)*0.5
+			index+=1
+			await capture("%02d-sand-%02d"%[hole+1,index],center,Vector3(radius*0.75,radius*1.25,radius*1.5))
+			await capture("%02d-lip-%02d"%[hole+1,index],center,Vector3(radius*0.3,3.5,radius+6.0))
 		var point: Vector3=game.course.ground_point(game.course.center_x(-game.course.length_m*0.6),-game.course.length_m*0.6)
 		await capture("%02d-fairway"%[hole+1],point,Vector3(38,60,75))
-		if not game.course.ponds.is_empty():
-			var e: Vector4=game.course.ponds[0]
-			await capture("%02d-water"%[hole+1],game.course.ground_point(e.x,e.y),Vector3(20,25,35))
-		if not game.course.creek_points.is_empty():
-			var creek: Vector2=game.course.creek_points[game.course.creek_points.size()/2]
-			await capture("%02d-creek"%[hole+1],game.course.ground_point(creek.x,creek.y),Vector3(13,18,25))
+		if hole in [10,11,12,14,15]:
+			await capture("%02d-water"%[hole+1],pin,Vector3(22,32,70))
+		if not game.course.bridges.is_empty():
+			var span: Vector4=game.course.bridges[0]
+			await capture("%02d-creek"%[hole+1],game.course.ground_point(span.x,span.y),Vector3(13,18,25))
 		# Normal player view is included alongside the overhead inspection cameras.
 		game.players[0].pos=game.course.ground_point(pin.x,pin.z+9,0.22)
 		game._prepare_turn(); game.golfer.show(); game.ball.show(); game.marker.hide()

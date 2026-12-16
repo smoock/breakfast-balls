@@ -43,6 +43,7 @@ func _ready() -> void:
 func _screen() -> String:
 	if game.help_open: return "help"
 	if game.settings_open: return "settings"
+	if game.state == "menu" and hud.course_picker.preview >= 0: return "courses"
 	if game.state == "menu": return subpage if subpage != "" else "home"
 	return "" if game.state in ["aim", "flight", "result"] else game.state
 
@@ -57,6 +58,8 @@ func sync() -> void:
 		return
 	var stamp := ""
 	match screen:
+		"courses": stamp = str([hud.course_picker.preview, hud.course_picker.tees, size])
+		"home", "setup": stamp = str([game.course_index, game.tees])
 		"name_entry": stamp = str(game.name_entry_index)
 		"leaderboard": stamp = str([game.record_tees, game.shared_records.status, game.shared_records.books])
 		"scorecard", "finished": stamp = str([game.online.revision, game.online.pending, game.can_control_turn()])
@@ -113,6 +116,7 @@ func sync() -> void:
 	stack.add_child(footer)
 	match page:
 		"home": _home()
+		"courses": _courses()
 		"setup": _setup()
 		"golfers": _golfers()
 		"name_entry": _name_entry()
@@ -137,8 +141,10 @@ func sync() -> void:
 func _place_sheet() -> void:
 	if not sheet: return
 	var margin := 8.0
-	var width := minf(size.x - margin * 2, 490)
+	var width := minf(size.x - margin * 2, 850 if page == "courses" and _wide_picker() else 490)
 	var height := minf(size.y - margin * 2, sheet.get_combined_minimum_size().y + content.get_combined_minimum_size().y)
+	if page == "courses":
+		height = minf(size.y - margin*2, 460 if _wide_picker() else 805)
 	var spare := size.y - height - margin * 2
 	var top := margin + spare * 0.5
 	var left := (size.x - width) * 0.5
@@ -311,13 +317,16 @@ func _home() -> void:
 	course.add_theme_constant_override("separation", 0)
 	course.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	round_info.add_child(course)
-	_label(course, "Magnolia Pines", 17, CREAM, hud.bold)
+	var selected: Dictionary = Data.COURSES[game.course_index]
+	_label(course, selected.name, 17, CREAM, hud.bold)
 	var routing := "%d holes" % (3 if game.mode == 2 else game.round_length)
-	if game.mode != 2 and game.round_length == 3 and game.amen_corner: routing = "Amen Corner"
+	if game.mode != 2 and game.round_length == 3 and game.amen_corner: routing = selected.trio_name
 	_label(course, "%s · %s · %d %s" % [MODES[game.mode], routing, game.player_count, "golfer" if game.player_count == 1 else "golfers"], 13, MUTED)
-	_button(body, "Set up round", "setup", false, true)
-	_button(body, "Short-game practice", "practice")
 	var row := _row()
+	_button(row, "Change course", "courses", false, true)
+	_button(row, "Set up round", "setup", false, true)
+	_button(body, hud.course_picker.practice_label(), "practice")
+	row = _row()
 	_button(row, "How to swing", "help")
 	_button(row, "Settings", "settings")
 	_button(body, "Leaderboard", "leaderboard")
@@ -327,16 +336,84 @@ func _home() -> void:
 	if hud.donation_message != "": _label(body, hud.donation_message, 13, MUTED)
 	_button(footer, "Let’s golf   →", "play", true)
 
+func _wide_picker() -> bool:
+	return size.x > size.y and size.x >= 540
+
+func _courses() -> void:
+	var picker = hud.course_picker
+	var index: int = picker.preview
+	var course: Dictionary = Data.COURSES[index]
+	var wide := _wide_picker()
+	var choices := body
+	var details := body
+	# Give the map the available height, keeping taps stable as details change.
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 6)
+	if wide:
+		# On short landscapes the map and the list must be visible together.
+		var columns := _row()
+		columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		choices = VBoxContainer.new()
+		details = VBoxContainer.new()
+		for column in [choices, details]:
+			column.add_theme_constant_override("separation", 6)
+			column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			columns.add_child(column)
+		if size.y >= 370: _label(choices, "Choose a Course", 26, CREAM, hud.display_font)
+	elif size.y < 690:
+		_label(body, "Choose a Course", 27, CREAM, hud.display_font)
+	else:
+		_title("Clubhouse", "Choose a Course")
+	for start in range(0, Data.COURSES.size(), 2):
+		var row := _row(choices)
+		for i in range(start, mini(start+2, Data.COURSES.size())):
+			var tile := _button(row, Data.COURSES[i].name, "course:%d" % i, index == i)
+			tile.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			tile.add_theme_font_size_override("font_size", 13)
+			tile.custom_minimum_size.y = 46 if wide or size.y < 640 else 49
+	var location := "%s  ·  Par %d" % [course.location, picker.pars[index]]
+	var caption := _label(details, location, 13 if wide or size.x < 350 else 15, CREAM, hud.bold)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if picker.image != null:
+		var map := _image(details, picker.image, 0)
+		map.custom_minimum_size.y = 124
+		map.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var credit := _label(details, picker.CREDIT, 11, MUTED)
+		credit.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if not wide and size.y >= 690:
+		var description := _label(details, course.description, 13)
+		description.add_theme_constant_override("line_spacing", -5)
+	if game.mode == game.CLOSEST_TO_PIN:
+		_label(choices, "Pin Challenge · %s · %s" % [picker.tee_label(index,0), picker.distances[index][0]], 13, GOLD, hud.bold)
+	else:
+		_tee_buttons(choices, "coursetees", index, picker.tees)
+	_button(footer, "Back", "closecourses")
+	var choose := _button(footer, "Select course", "choosecourse", true)
+	choose.size_flags_stretch_ratio = 1.7
+
+func _tee_buttons(parent: Control, prefix: String, index: int, selected: int) -> void:
+	var row := _row(parent)
+	for i in 2:
+		var label := "%s\n%s" % [game.tee_name(i), hud.course_picker.tee_summary(index,i)]
+		var button := _button(row, label, "%s:%d" % [prefix,i], selected == i)
+		button.add_theme_font_size_override("font_size", 12)
+		button.custom_minimum_size.y = 51
+
 func _setup() -> void:
-	_title("Magnolia Pines", "Set Up Round")
+	var course: Dictionary = Data.COURSES[game.course_index]
+	_title("Clubhouse", "Set Up Round")
+	_button(body, course.name + "   →", "courses", false, true)
 	_options("Golfers on this device", ["1", "2", "3", "4"], "players", [1,2,3,4], game.player_count)
 	_options("Game", MODES, "mode", [0,1,2], game.mode)
 	if game.mode == 2:
-		_label(body, "Play holes 6, 12 and 16. Each golfer gets one shot at each pin.", 15, MUTED)
+		var pins: Array = game.challenge_holes()
+		var last := str(pins[2]+1) + (" with a new pin" if pins.find(pins[2]) != 2 else "")
+		_label(body, "Play holes %d, %d and %s. One shot per pin." % [pins[0]+1, pins[1]+1, last], 15, MUTED)
 	else:
 		_options("Holes", ["3", "9", "18"], "holes", [3,9,18], game.round_length)
 		if game.round_length == 3:
-			_options("Three-hole route", ["Random 3", "Amen Corner"], "trio", [0,1], int(game.amen_corner))
+			var route := "Three-hole route · %s on %d–%d" % [course.trio_name, course.trio[0]+1, course.trio[-1]+1]
+			_options(route, ["Random 3", course.trio_name], "trio", [0,1], int(game.amen_corner))
 		if game.round_length == 9:
 			_options("Starting nine", ["Front nine", "Back nine"], "nine", [0,1], game.nine_side)
 	_button(body, "Choose golfers   →", "golfers", false, true)
@@ -479,9 +556,9 @@ func _help() -> void:
 	_button(footer, "Got it", "closehelp", true)
 
 func _settings() -> void:
-	_title("Clubhouse", "Settings")
+	_title(Data.COURSES[game.course_index].name, "Settings")
 	if game.mode != 2:
-		_options("Tees", ["Championship", "Club tees"], "tees", [0,1], game.tees)
+		_tee_buttons(body, "tees", game.course_index, game.tees)
 	else: _label(body, "Pin Challenge uses championship tees.", 16)
 	_button(body, "Sound on" if game.sound_enabled else "Sound off", "sound", game.sound_enabled)
 	_button(footer, "Done", "closesettings", true)
@@ -496,8 +573,8 @@ func _pause() -> void:
 	_button(footer, "Back to the fairway", "resume", true)
 
 func _records() -> void:
-	_title("Magnolia Pines", "Club Records")
-	_options("Tees", ["Championship", "Club tees"], "recordtees", [0,1], game.record_tees)
+	_title(Data.COURSES[game.course_index].name, "Club Records")
+	_tee_buttons(body, "recordtees", game.course_index, game.record_tees)
 	record_labels.clear()
 	for entry in RECORDS:
 		var row := _card()
@@ -521,7 +598,8 @@ func _refresh_records() -> void:
 
 func _scores() -> void:
 	var finished: bool = game.state == "finished"
-	_title(MODES[game.mode], "Final Results" if finished else "Scorecard")
+	_title("%s · %s" % [Data.COURSES[game.course_index].name, MODES[game.mode]], "Final Results" if finished else "Scorecard")
+	_label(body, hud.course_picker.tee_label(game.course_index,game.round_tees), 14, MUTED, hud.bold)
 	if finished: _label(body, game.winners_text(), 18, GOLD, hud.bold)
 	elif game.hole_done: _label(body, game.hole_message, 16, GOLD)
 	for i in range(game.players.size()):
@@ -539,7 +617,10 @@ func _scores() -> void:
 	for i in range(game.round_holes.size()):
 		var row := _row()
 		var hole: int = game.round_holes[i]
-		_cell(row, "%d / %d" % [hole + 1, Data.HOLES[hole][1]], MUTED)
+		var hole_label := "%d / %d\n%d yd" % [hole+1, Data.holes(game.course_index)[hole][1],
+			Data.hole_yards(hole,game.round_tees,game.course_index)]
+		if game.round_holes.find(hole) != i: hole_label += "\nPin 2"
+		_cell(row, hole_label, MUTED)
 		for p in game.players:
 			var value := str(p.scores[i]) if i < p.scores.size() else "—"
 			if game.mode == 2 and i < p.challenge_results.size():

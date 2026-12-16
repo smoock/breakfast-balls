@@ -110,7 +110,8 @@ func run() -> void:
 		check(game.course.tee.z<0 and game.course.lie_at(game.course.tee)=="TEE","club tee has safe tee lie")
 		check(absf(game.course.tee.y-game.course.height_at(game.course.tee.x,game.course.tee.z)-game.BALL_GROUND_CLEARANCE-game.course.PEG_HEIGHT)<0.001,"ball sits on the club tee peg")
 		check(game.course.terrain_mesh.material_override.get_shader_parameter("tee_area")==Vector4(game.course.tee.x,game.course.tee.z,8,5),"tee visuals and lie share geometry")
-		check(is_equal_approx(-game.course.tee.z/game.YARD,Data.CLUB_TEE_ADVANCE[hole]),"tee advance matches yardage data")
+		check(is_equal_approx(-game.course.tee.z,game.course.layout.advance),"tee advance follows the mapped Member route")
+		check(is_equal_approx(game.course.tee.x,game.course.center_x(game.course.tee.z)),"Member tee lies on its own route")
 	game.hole_index=2; game.start_hole(); game.wind=Vector2.ZERO
 	game.shoot(0.4); simulate(); game.take_breakfast_ball()
 	check(game.ball_pos==game.course.tee and game.players[0].strokes==0,"Breakfast Ball restores alternate tee")

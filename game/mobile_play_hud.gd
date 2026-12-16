@@ -148,7 +148,7 @@ func _draw_header() -> void:
 	_flag_badge(info.position+Vector2(25,25))
 	var column := Rect2(info.position+Vector2(49,3),Vector2(info.size.x-57,20))
 	var hole := "Hole %d" % (game.hole_index+1)
-	var detail := "Par %d" % Data.HOLES[game.hole_index][1]
+	var detail := "Par %d" % Data.holes(game.course_index)[game.hole_index][1]
 	if game.practice_active:
 		hole = "Practice"
 		detail = ["Putt", "Chip", "Pitch"][game.practice_station]
@@ -332,7 +332,7 @@ func _draw_map() -> void:
 	var close := Rect2(origin.x+scaled.x+10,origin.y,106,46) if landscape else Rect2((hud.size.x-156)/2,origin.y+scaled.y+6,156,46)
 	_button(close, "Close map", "closemap", true)
 
-func _sheet_frame(title: String, width: float, height: float, close_action: String) -> Rect2:
+func _sheet_frame(title: String, width: float, height: float, close_action: String, detail := "") -> Rect2:
 	hud.draw_rect(Rect2(Vector2.ZERO,hud.size),Color(PANEL,0.74))
 	var frame := Rect2((hud.size-Vector2(width,height))/2, Vector2(width,height))
 	hud.plate(frame,PANEL,23,BRASS,4)
@@ -340,7 +340,13 @@ func _sheet_frame(title: String, width: float, height: float, close_action: Stri
 		_club_badge(frame.position+Vector2(31,29))
 	else:
 		_flag_badge(frame.position+Vector2(31,29))
-	_line(Rect2(frame.position+Vector2(57,5),Vector2(width-138,45)), title, 25, PAPER, hud.display_font)
+	var pixels := 25 if detail == "" else 21
+	while pixels > 13 and hud.display_font.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x > width-138:
+		pixels -= 1
+	var title_height := 45 if detail == "" else 27
+	_line(Rect2(frame.position+Vector2(57,5),Vector2(width-138,title_height)), title, pixels, PAPER, hud.display_font)
+	if detail != "":
+		_line(Rect2(frame.position+Vector2(57,31),Vector2(width-138,20)), detail, 12, FOIL, hud.font)
 	_button(Rect2(frame.end.x-77,frame.position.y+6,68,44), "Done", close_action, false, 14)
 	return frame
 
@@ -388,7 +394,14 @@ func _draw_more() -> void:
 	var columns := 3 if hud.size.x >= 540 else 2
 	var rows := ceili(float(actions.size())/columns)
 	var width := minf(500,hud.size.x-16)
-	var frame := _sheet_frame("On the Course", width, 67+rows*50, "closemore")
+	var course: Dictionary = Data.COURSES[game.course_index]
+	var detail := ""
+	if not game.practice_active:
+		var hole := "%d · %s" % [game.hole_index+1, course.holes[game.hole_index][0]]
+		detail = "%s · %d yd" % [hole, Data.hole_yards(game.hole_index,game.round_tees,game.course_index)]
+		if hud.font.get_string_size(detail,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x > width-138:
+			detail = hole
+	var frame := _sheet_frame(course.name, width, 67+rows*50, "closemore", detail)
 	var cell_width := (width-20-(columns-1)*6)/columns
 	for i in range(actions.size()):
 		var cell := Rect2(frame.position+Vector2(10+(i%columns)*(cell_width+6),57+floori(float(i)/columns)*50),Vector2(cell_width,44))

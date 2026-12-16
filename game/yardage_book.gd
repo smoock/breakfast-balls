@@ -58,7 +58,7 @@ func _prepare(game: Node) -> void:
 	# Hold the sheet steady through the stroke and its replay. Reframe at the next lie.
 	var anchor := xz(game.ball_pos) if game.state == "aim" else xz(game.shot_origin)
 	var detail: bool = not game.overview and (anchor.distance_to(pin) <= 34.0
-		or (course.green_bounds.has_point(anchor) and course.green_uv(anchor).length_squared() <= 1.0))
+		or (course.green_bounds.has_point(anchor) and course.lie_at(Vector3(anchor.x,0,anchor.y)) == "GREEN"))
 	var surface_id: int = course.terrain_mesh.get_instance_id()
 	var same_page := _surface_id == surface_id and detail == green_detail
 	if same_page and _anchor.is_equal_approx(anchor):
@@ -79,10 +79,6 @@ func _prepare(game: Node) -> void:
 			var width: float = course.fairway_width(z) + 9.0
 			var route: float = course.center_x(z)
 			extent = extent.expand(Vector2(route-width, z)).expand(Vector2(route+width, z))
-		for hazard: Vector4 in course.bunkers + course.ponds:
-			var center := Vector2(hazard.x, hazard.y)
-			var radii := Vector2(hazard.z, hazard.w)
-			extent = extent.expand(center-radii).expand(center+radii)
 		# Include the actual crossings. Long stretches of creek may run
 		# off the page without shrinking the playing corridor.
 		for bridge: Vector4 in course.bridges:
@@ -218,9 +214,11 @@ func _draw_marginalia(hud: Control, plot: Rect2) -> void:
 	# The pointer and measured bar stay clear of the diagram on every page.
 	var north := plot.position + Vector2(15, 19)
 	hud.draw_circle(north, 11, Color("#eeeadae6"), true, -1, true)
-	hud.text(north+Vector2(-4,-2),"N",9,INK,hud.bold)
-	var tip := north + Vector2(0, 0)
-	hud.draw_colored_polygon(PackedVector2Array([tip,tip+Vector2(3.4,8),tip+Vector2(0,6),tip+Vector2(-3.4,8)]),INK)
+	var bearing: Vector2 = hud.game.course.mapped.north
+	hud.text(north+bearing*5+Vector2(-3,3),"N",8,INK,hud.bold)
+	var side := bearing.orthogonal()*3.4
+	var foot := north-bearing*8
+	hud.draw_colored_polygon(PackedVector2Array([north,foot+side,foot+bearing*2,foot-side]),INK)
 	var units := 15 if green_detail else 50
 	var length := units * (FOOT if green_detail else YARD) * PLOT_SIZE.x / world.size.x
 	var start := plot.position + Vector2(9, plot.size.y-10)

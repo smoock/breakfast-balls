@@ -154,13 +154,14 @@ func run() -> void:
 	game.next_hole()
 	check(game.hole_index==1 and game.state=="aim","next hole playable")
 	# Water: simulate an actual ball entering the penalty region.
-	game.course.ponds=[Vector4(0,-2,15,15)]
-	game.ball_pos=Vector3(0,game.course.height_at(0,-2)+0.22,-2)
+	game.hole_index=11; game.start_hole()
+	var creek_z: float=game.course.green_center.y+24
+	game.ball_pos=game.course.ground_point(0,creek_z,0.22)
 	game.last_safe=game.course.tee; game.players[0].strokes=1
 	game.velocity=Vector3(0,0,-1); game.in_air=false; game.state="flight"
 	game._physics_process(1.0/60.0)
 	check(game.players[0].strokes==2,"water applies exactly one penalty")
-	check(game.ball_pos==game.course.tee,"water returns to previous safe lie")
+	check(game.course.lie_at(game.ball_pos)!="WATER" and game.ball_pos.z>creek_z and game.ball_pos.z<creek_z+16,"water drops the ball on the near bank")
 	# Skins carryover through the actual scorecard transition.
 	game.player_count=2; game.mode=1; start_test_round()
 	for p in game.players: p.strokes=4; p.done=true
@@ -288,12 +289,10 @@ func run() -> void:
 	game.aim=PI/2; game.club=10; game.wind=Vector2.ZERO; game._update_marker(); game.shoot(0.4)
 	simulate()
 	check(game.shot_distance>10,"actual shot escapes next to tree")
-	var z: float=-100
-	var center_x: float=game.course.center_x(z)
-	var width: float=game.course.fairway_width(z)
-	check(game.course.lie_at(game.course.ground_point(center_x,z))=="FAIRWAY","fairway classification")
-	check(game.course.lie_at(game.course.ground_point(center_x+width+3,z))=="FIRST CUT","first cut classification")
-	check(game.course.lie_at(game.course.ground_point(center_x+width+10,z))=="SECOND CUT","second cut classification")
+	# Tea Olive, across the right edge of the landing area.
+	var z: float=game.course.green_center.y+191
+	for sample in [[-20,"FAIRWAY"],[8,"FIRST CUT"],[16,"SECOND CUT"]]:
+		check(game.course.lie_at(game.course.ground_point(sample[0],z))==sample[1],"surface classification "+sample[1])
 	var mr:=Rect2(0,0,200,250)
 	var origin: Vector2=game.hud._map_point(Vector3.ZERO,mr)
 	check(is_equal_approx(origin.distance_to(game.hud._map_point(Vector3(10,0,0),mr)),origin.distance_to(game.hud._map_point(Vector3(0,0,10),mr))),"mini-map uses equal scale on both axes")
@@ -337,9 +336,14 @@ func run() -> void:
 		game.players[0].strokes=Data.HOLES[game.hole_index][1]; game.players[0].done=true
 		game.state="result"; game.advance_turn(); game.next_hole()
 	check(game.state=="finished" and game.relative_score(0)=="E","back-nine scoring and completion")
-	game.course.build(13); check(game.course.bunkers.is_empty(),"fourteenth has no bunkers")
-	game.course.build(0); check(game.course.center_x(-game.course.length_m)>0,"first hole doglegs right")
-	game.course.build(12); check(game.course.creek_points.size()>10 and game.course.lie_at(game.course.ground_point(game.course.green_center.x,20.0-game.course.length_m))=="WATER","thirteenth has winding creek")
+	game.course.build(13)
+	for station in range(0,101):
+		var along: float=-game.course.length_m*station/100.0
+		check(game.course.lie_at(game.course.ground_point(game.course.center_x(along),along))!="BUNKER","fourteenth plays clear of sand")
+	game.course.build(0); check(game.course.center_x(-game.course.length_m*0.5)<-10,"first hole doglegs right")
+	game.course.build(12)
+	for point in [Vector2(17,0), Vector2(11,28), Vector2(38,80)]:
+		check(game.course.lie_at(game.course.ground_point(point.x,point.y-game.course.length_m))=="WATER","thirteenth has winding creek")
 	for i in Data.GOLFERS.size():
 		check(Data.portrait(i).atlas != null, "portrait asset exists")
 	game.player_count=2; game.mode=1; game.round_length=3; game.start_round()
@@ -365,8 +369,12 @@ func run() -> void:
 		game._pose_swing(0)
 		check(game.swing_parts[7].global_position.distance_to(game.ball.global_position)<0.001,"detailed character preserves impact alignment")
 	game.course.build(0)
-	var bunker: Vector4=game.course.bunkers[0]
-	check(game.course.base_height_at(bunker.x,bunker.y)-game.course.height_at(bunker.x,bunker.y)>1.0,"bunker has physical terrain depth")
+	var bunker: Vector2=game.course.green_center+Vector2(-9,135)
+	var surround := 0.0
+	for i in 8:
+		var lip := bunker + Vector2.from_angle(TAU*i/8.0)*10
+		surround += game.course.height_at(lip.x,lip.y)/8
+	check(game.course.lie_at(game.course.ground_point(bunker.x,bunker.y))=="BUNKER" and surround-game.course.height_at(bunker.x,bunker.y)>1.0,"bunker has physical terrain depth")
 	# Local record ordering and five-character tag handoff use a disposable file.
 	game.leaderboard=game._default_leaderboard()
 	game.leaderboard_path=OS.get_cache_dir()+"/breakfast-balls-test-leaderboard.json"

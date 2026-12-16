@@ -84,11 +84,11 @@ func run() -> void:
 	# On the actual practice green, give the cup a wide berth to measure
 	# unobstructed roll. The downhill component should bend the line left.
 	game.set_practice_station(0)
-	game.aim = -0.4
-	var target: Vector3 = Guide.predict(game, 0.8).target
+	game.aim = 0.0
+	var target: Vector3 = Guide.predict(game, 0.59).target
 	var right: Vector3 = game.aim_direction().cross(Vector3.UP)
-	check((target - game.ball_pos).dot(right) < -0.2, "projected putt visibly breaks downhill")
-	compare_shot(0.8)
+	check((target - game.ball_pos).dot(right) > 0.5, "projected putt breaks right on Chinese Fir")
+	compare_shot(0.59)
 
 	var course: Node3D = game.course
 	var flat := TestCourse.new()

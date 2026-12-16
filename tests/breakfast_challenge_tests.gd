@@ -58,8 +58,11 @@ func run() -> void:
 	check(not game.breakfast_offer,"keeping shot closes offer")
 	# An actual hazard collision counts a penalty, then both strokes are removed.
 	opening_round(1)
-	game.course.ponds=[Vector4(0,0,25,25)]
-	game.club=13; game.shoot(0.05); simulate()
+	# Play a short wedge into Rae's Creek from the Golden Bell tee.
+	game.hole_index=11; game.start_hole()
+	game.wind=Vector2.ZERO; game.aim=0.0
+	game.club=9; game.shoot(0.86); simulate()
+	check(game.result_title.contains("WATER"),"opening shot enters Rae's Creek")
 	check(game.players[0].strokes==2,"water shot includes penalty")
 	check(game.can_take_breakfast_ball(),"penalized opening shot still offers retry")
 	game.take_breakfast_ball()

@@ -5,126 +5,39 @@ const BALL_GROUND_CLEARANCE := 0.22
 const PEG_HEIGHT := 0.043
 const TEE_CLEARANCE := BALL_GROUND_CLEARANCE + PEG_HEIGHT
 const CUP_RADIUS := 0.24
+const CourseMap = preload("res://game/course_map.gd")
+var mapped: CourseMap
+var course_id := "magnolia"
+var course_index := 0
+var buildings: Array = []
+var boards: Array[MeshInstance3D] = []
+var walls: Array = []
 const Layouts=preload("res://game/layouts.gd")
-var green_radii := Vector2(16,16)
 var green_center := Vector2.ZERO
 var green_bounds := Rect2()
-var green_axis := Vector2.RIGHT
-var green_bow := 0.0
-var green_taper := 0.0
-var green_grade := Vector2.ZERO
-var cup_offset := Vector2.ZERO
-var cup_shelf := 0.0
-var tiers: Array[Vector4] = []
-var tier_heights := PackedFloat32Array()
-var mounds: Array = []
 var bridges: Array[Vector4] = []
 var deck_ends: Array[Vector2] = []
-var creek_radius := 4.5
 var hole_index: int = 0
 var length_m: float = 400.0
-var rise: float = 0.0
 var pin: Vector3
 var tee: Vector3
-var ponds: Array = []
-var bunkers: Array = []
 var trees: Array = []
 var rng := RandomNumberGenerator.new()
 var terrain_mesh: MeshInstance3D
 var pin_flag: MeshInstance3D
-var pond_levels: Array=[]
+var other_flag: MeshInstance3D
 var authored_mesh_cache: Dictionary={}
 var tree_wind := Vector2.ZERO
 var foliage_materials: Array[ShaderMaterial] = []
-var creek_points: PackedVector2Array=[]
-var layout: Dictionary = Layouts.HOLES[0]
-var bunker_depth := 1.15
-var _cross_slope := 0.0
+var layout: Dictionary
+var _route: Array
 var _tee_height := 0.0
-var _row_z := INF
-var _row_center := 0.0
-var _row_height := 0.0
-var _row_wave := 0.0
-
-func creek_distance(p: Vector2) -> float:
-	var distance := 10000.0
-	for i in range(1,creek_points.size()):
-		var a := creek_points[i-1]
-		var b := creek_points[i]
-		var delta := b-a
-		var t := clampf((p-a).dot(delta)/delta.length_squared(),0,1)
-		distance=minf(distance,p.distance_squared_to(a+delta*t))
-	return sqrt(distance) - creek_radius
 
 func center_x(z: float) -> float:
-	return Layouts.profile(layout.x,-z/length_m)
+	return Layouts.profile(_route,-z/length_m)
 
-# The signed bow and taper turn a unit disk into a kidney-shaped surface.
-# Its inverse is shared by lies and contour clipping. See course_surface.gdshader.
-func green_point(uv: Vector2) -> Vector2:
-	var local := Vector2(uv.x * (1.0 + green_taper*uv.y), uv.y + green_bow*uv.x*uv.x) * green_radii
-	return green_center + green_axis*local.x + Vector2(-green_axis.y,green_axis.x)*local.y
-
-func green_uv(p: Vector2) -> Vector2:
-	var v := p - green_center
-	var local := Vector2(green_axis.dot(v),green_axis.cross(v)) / green_radii
-	var x := local.x
-	for i in 3:
-		var y := local.y - green_bow*x*x
-		x = local.x / (1.0 + green_taper*clampf(y,-1.2,1.2))
-	return Vector2(x,local.y - green_bow*x*x)
-
-# Sand curves towards the putting surface. Local y points toward the cup side
-# of each trap, and the neck narrows between two unequal lobes.
-func bunker_point(e: Vector4, uv: Vector2) -> Vector2:
-	var center := Vector2(e.x,e.y)
-	var n := center.direction_to(green_center)
-	var u := n.orthogonal()
-	var q := uv.dot(u)
-	var v := uv.dot(n)*(0.77+0.42*q*q) + q*(0.54*q+0.16)-0.09
-	return center + (u*q+n*v)*Vector2(e.z,e.w)
-
-func bunker_radius(p: Vector2, e: Vector4) -> float:
-	var center := Vector2(e.x,e.y)
-	var local := (p-center)/Vector2(e.z,e.w)
-	var n := center.direction_to(green_center)
-	var q := local.dot(n.orthogonal())
-	var v := (local.dot(n)-q*(0.54*q+0.16)+0.09)/(0.77+0.42*q*q)
-	return sqrt(q*q+v*v)
-
-func _playing_height(x: float, z: float) -> float:
-	# All 281 vertices in a strip share the same grade, bend and rolling land.
-	if z != _row_z:
-		_row_z = z
-		_row_center = center_x(z)
-		_row_height = Layouts.profile(layout.h,-z/length_m)
-		_row_wave = sin(z*0.031 + hole_index*1.73)
-	var side := x-_row_center
-	var shoulder := smoothstep(12.0,69.0,absf(side))
-	var hills := _row_wave*1.45 + sin(x*0.049+z*0.022)*1.95 + cos(x*0.021-z*0.051)*0.9
-	var grade := _row_height+_cross_slope*clampf(side,-42,42)+hills*(0.12+shoulder)
-	var delta := Vector2(x,z)-green_center
-	if delta.length_squared() > 3600.0: return grade
-	var rad := Vector2(green_axis.dot(delta),green_axis.cross(delta)) / green_radii
-	var on_green := rise + green_grade.dot(delta)
-	for i in tiers.size():
-		var tier := tiers[i]
-		var side_of_tier := tier.x*delta.x + tier.y*delta.y - tier.z
-		on_green += (smoothstep(-tier.w,tier.w,side_of_tier)-0.5)*tier_heights[i]
-	# Ease the steep break onto a playable patch around the hole, preserving
-	# a small amount of the local grade and the elevation of the cup.
-	var cup_dist := delta.distance_to(cup_offset)
-	if cup_dist < 5.0:
-		var shelf := cup_shelf + green_grade.limit_length(0.024).dot(delta-cup_offset)
-		on_green = lerpf(shelf,on_green,smoothstep(1.5,5.0,cup_dist))
-	var height := lerpf(on_green,grade,smoothstep(1.0,2.0,rad.length()))
-	for hill in mounds:
-		var q := Vector2((delta.x-hill[0])/hill[2],(delta.y-hill[1])/hill[3])
-		height += hill[4]*pow(maxf(0.0,1.0-q.length_squared()),2.0)
-	return height
-
-func base_height_at(x: float, z: float) -> float:
-	var base := _playing_height(x,z)
+func terrain_height_at(x: float, z: float) -> float:
+	var base := mapped.height_at(x,z)
 	var deck := Vector2((x-tee.x)/9.0,(z-tee.z)/6.0).length_squared()
 	if deck < 4.0: base = lerpf(_tee_height,base,smoothstep(1.0,4.0,deck))
 	return base
@@ -147,33 +60,6 @@ func height_at(x: float, z: float) -> float:
 	if deck_ends.is_empty(): return terrain
 	return maxf(terrain,_deck_at(x,z))
 
-func terrain_height_at(x: float, z: float) -> float:
-	var height := base_height_at(x,z)
-	var depression := 0.0
-	for e: Vector4 in bunkers:
-		if absf(x-e.x) > e.z*1.5 or absf(z-e.y) > e.w*1.5: continue
-		var q := bunker_radius(Vector2(x,z),e)
-		depression=maxf(depression,bunker_depth*(1.0-smoothstep(0.48,1.0,q)))
-	height-=depression
-	if not creek_points.is_empty():
-		var distance := creek_distance(Vector2(x,z))
-		if distance < 4.5:
-			# The tributary descends gently into the same level crossing the apron.
-			var channel := rise-1.75+maxf(z+length_m-60.0,0.0)*0.009
-			height=lerpf(channel,height,smoothstep(0.0,4.5,distance))
-	# Overlapping lake lobes share an elevation and a single continuous bank.
-	var closest := 7.0
-	var level := 0.0
-	for i in range(mini(ponds.size(),pond_levels.size())):
-		var e: Vector4=ponds[i]
-		var q := Vector2((x-e.x)/e.z,(z-e.y)/e.w).length()
-		var bank := (q-1.0)*minf(e.z,e.w)
-		if bank < closest:
-			closest=bank
-			level=pond_levels[i]
-	if closest < 7.0: height=lerpf(level,height,smoothstep(0.0,7.0,closest))
-	return height
-
 func ground_point(x: float, z: float, offset: float = 0.0) -> Vector3:
 	return Vector3(x, height_at(x, z) + offset, z)
 
@@ -188,18 +74,11 @@ func lie_at(p: Vector3) -> String:
 
 func terrain_lie_at(p: Vector3) -> String:
 	if absf(p.x) > 155.0 or p.z > 45.0 or p.z < -length_m - 65.0: return "OUT OF BOUNDS"
-	if creek_distance(Vector2(p.x,p.z))<0: return "WATER"
-	for e in ponds:
-		if in_ellipse(p, e): return "WATER"
-	for e in bunkers:
-		if bunker_radius(Vector2(p.x,p.z),e)<1.0: return "BUNKER"
-	if green_bounds.has_point(Vector2(p.x,p.z)) and green_uv(Vector2(p.x,p.z)).length_squared()<1.0: return "GREEN"
 	if in_ellipse(p,Vector4(tee.x,tee.z,8,5)): return "TEE"
-	if p.z < -15.0 and p.z > -length_m:
-		var edge: float=absf(p.x-center_x(p.z))-fairway_width(p.z)
-		if edge<0: return "FAIRWAY"
-		if edge<7: return "FIRST CUT"
-	return "SECOND CUT"
+	for building in buildings:
+		var d: Vector2 = (Vector2(p.x,p.z)-building[0]).rotated(building[2]).abs()
+		if d.x < building[1].x and d.y < building[1].y: return "OUT OF BOUNDS"
+	return mapped.lie_at(Vector2(p.x,p.z))
 
 func fairway_width(z: float) -> float:
 	return Layouts.profile(layout.w,-z/length_m)
@@ -211,24 +90,15 @@ func material(color: Color, roughness: float = 0.92) -> StandardMaterial3D:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
 
-func _ellipse_uniforms(source: Array,size: int) -> PackedVector4Array:
-	var result:=PackedVector4Array()
-	result.resize(size)
-	for i in range(mini(source.size(),size)): result[i]=source[i]
-	return result
-
 func _configure_turf(mat: ShaderMaterial) -> void:
-	# Rendering and lie/penalty checks consume the same bunker and pond ellipses.
-	mat.set_shader_parameter("bunker_count",mini(bunkers.size(),8))
-	mat.set_shader_parameter("bunker_ellipses",_ellipse_uniforms(bunkers,8))
-	mat.set_shader_parameter("pond_count",mini(ponds.size(),24))
-	mat.set_shader_parameter("pond_ellipses",_ellipse_uniforms(ponds,24))
-	var path:=PackedVector2Array(); path.resize(24)
-	for i in range(creek_points.size()): path[i]=creek_points[i]
-	mat.set_shader_parameter("creek_count",creek_points.size())
-	mat.set_shader_parameter("creek_path",path)
-	mat.set_shader_parameter("creek_radius",creek_radius)
-	mat.set_shader_parameter("green_shape",Vector4(green_axis.x,green_axis.y,green_bow,green_taper))
+	mapped.configure_context(mat)
+	mat.set_shader_parameter("course_mask",mapped.texture)
+	mat.set_shader_parameter("map_extent",mapped.extent)
+	mat.set_shader_parameter("links",course_id == "st_andrews")
+	mat.set_shader_parameter("sandhills",mapped.native_sand)
+	mat.set_shader_parameter("pacific",course_id in ["pebble_beach","torrey_south"])
+	mat.set_shader_parameter("bluffs",course_id == "torrey_south")
+	mat.set_shader_parameter("altitude",mapped.plan.terrain[3])
 
 func mesh_node(mesh: Mesh, mat: Material, pos: Vector3, parent: Node = self) -> MeshInstance3D:
 	var n := MeshInstance3D.new()
@@ -266,66 +136,39 @@ func body_prism(pos: Vector3, height: float, bottom: Vector2, top: Vector2, colo
 	st.generate_normals()
 	return mesh_node(st.commit(),material(color),pos,parent)
 
-func build(index: int, tees: int=0) -> void:
+func build(index: int, tees: int=0, selected: int=0, alternate_pin: bool=false) -> void:
 	for child in get_children():
 		remove_child(child)
 		child.queue_free()
 	hole_index = index
-	rng.seed = 87021 + index * 341
-	layout = Layouts.HOLES[index]
-	length_m = Layouts.projected_length(layout.x, Data.HOLES[index][2]*0.9144)
-	_row_z = INF
-	rise = layout.h[-1]
-	_cross_slope = layout.bank
-	bunker_depth = layout.get("depth",1.15)
-	green_center = Vector2(layout.x[-1],-length_m)
-	green_radii = Vector2(layout.g[0],layout.g[1])
-	green_axis = Vector2.from_angle(deg_to_rad(layout.g[2]))
-	green_bow = layout.g[3]
-	green_taper = layout.g[4]
-	green_grade = Vector2(layout.grade[0],layout.grade[1])
-	green_bounds = Rect2(green_center,Vector2.ZERO)
-	for i in 96: green_bounds=green_bounds.expand(green_point(Vector2.from_angle(TAU*i/96.0)))
-	green_bounds=green_bounds.grow(0.05)
-	tiers.clear()
-	tier_heights.clear()
-	cup_offset=Vector2(layout.cup[0],layout.cup[1])
-	cup_shelf=rise+green_grade.dot(cup_offset)
-	for spec in layout.tiers:
-		var axis := Vector2.from_angle(deg_to_rad(spec[0]))
-		tiers.append(Vector4(axis.x,axis.y,spec[1],spec[2]))
-		tier_heights.append(spec[3])
-		cup_shelf+=(smoothstep(-spec[2],spec[2],axis.dot(cup_offset)-spec[1])-0.5)*spec[3]
-	mounds=layout.get("mounds",[])
-	ponds.clear()
-	pond_levels.clear()
-	creek_points.clear()
-	bunkers.clear()
+	course_index = selected
+	course_id = Data.COURSES[course_index].id
+	rng.seed = 87021 + index * 341 + selected * 9987
+	mapped = null
+	other_flag = null
+	# Foliage materials belong to the shared mesh cache, across holes.
+	buildings.clear()
+	boards.clear()
+	walls.clear()
 	trees.clear()
 	bridges.clear()
 	deck_ends.clear()
-	for e in layout.s: bunkers.append(Vector4(green_center.x+e[0],green_center.y+e[1],e[2],e[3]))
-	for e in layout.f:
-		var z: float=-length_m*e[0]
-		bunkers.append(Vector4(center_x(z)+e[1],z,e[2],e[3]))
-	for e in layout.get("water",[]):
-		pond_levels.append(rise+layout.levels[ponds.size()])
-		ponds.append(Vector4(green_center.x+e[0],green_center.y+e[1],e[2],e[3]))
-	creek_radius=layout.get("radius",4.5)
-	if layout.get("inside_stream",false):
-		for i in 14:
-			var z := -length_m*(0.21 + i*0.05)
-			creek_points.append(Vector2(center_x(z)-fairway_width(z)-6.0+2.1*sin(i*1.63),z))
-	for e in layout.get("creek",[]): creek_points.append(green_center + Vector2(e[0],e[1]))
+	mapped = CourseMap.new(course_id,index,Data.hole_yards(index,0,selected),alternate_pin)
+	layout = mapped.plan
+	length_m = mapped.length_m
+	_route = layout.get("member_x",layout.x) if tees==1 else layout.x
+	green_center = Vector2(0,-length_m)
+	green_bounds = mapped.green_bounds
 	for b in layout.get("bridges",[]):
-		bridges.append(Vector4(green_center.x+b[0],green_center.y+b[1],b[2],b[3]))
-	var tee_z: float=-Data.CLUB_TEE_ADVANCE[index]*0.9144 if tees==1 else 0.0
+		bridges.append(Vector4(b[0],b[1]-length_m,b[2],b[3]))
+	var tee_z: float = -layout.advance if tees==1 else 0.0
 	tee = Vector3(center_x(tee_z),0,tee_z)
-	_tee_height = _playing_height(tee.x,tee.z)
+	_tee_height = mapped.height_at(tee.x,tee.z)
 	tee.y = _tee_height+TEE_CLEARANCE
-	pin = ground_point(green_center.x+layout.cup[0],green_center.y+layout.cup[1],0.1)
-	var backdrop:=PlaneMesh.new(); backdrop.size=Vector2(4000,4000)
-	mesh_node(backdrop,material(Color("556d52")),Vector3(0,-58,-length_m*0.5)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pin = ground_point(mapped.cup.x,mapped.cup.y,0.1)
+	if course_id not in ["pebble_beach","torrey_south"]:
+		var backdrop:=PlaneMesh.new(); backdrop.size=Vector2(4000,4000)
+		mesh_node(backdrop,material(Color("556d52")),Vector3(0,-58,-length_m*0.5)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_build_ground()
 	_build_bridges()
 	var peg := cylinder(tee + Vector3.UP * (PEG_HEIGHT * 0.5 - TEE_CLEARANCE), 0.008, PEG_HEIGHT, Color("d4b898"), 0.025)
@@ -340,12 +183,16 @@ func build(index: int, tees: int=0) -> void:
 	cup.name = "Cup"
 	cup.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Dense-looking groves, batched into MultiMeshes for modest draw-call cost.
-	_build_trees()
-	_build_distant_woodland()
-	_shade_woodland_floor()
-	_build_flowers()
-	_build_clubhouse()
-	_build_landscape()
+	if course_id != "st_andrews":
+		_build_trees()
+		_shade_woodland_floor()
+	if not layout.woodland.is_empty():
+		_build_mapped_woodland()
+	if course_id == "magnolia":
+		_build_flowers()
+		_build_clubhouse()
+		preload("res://game/augusta_boards.gd").build(self)
+	preload("res://game/course_scenery.gd").new().build(self)
 	_build_details()
 
 func _build_bridges() -> void:
@@ -396,10 +243,9 @@ func _build_ground() -> void:
 	mat.set_shader_parameter("turf_grain", preload("res://game/assets/landscape/turf-grain.jpg"))
 	mat.set_shader_parameter("pine_straw", preload("res://game/assets/landscape/pine-straw.png"))
 	mat.set_shader_parameter("hole_length",length_m)
-	mat.set_shader_parameter("route_x",PackedFloat32Array(Layouts.HOLES[hole_index].x))
-	mat.set_shader_parameter("route_width",PackedFloat32Array(Layouts.HOLES[hole_index].w))
+	mat.set_shader_parameter("route_x",PackedFloat32Array(layout.x))
+	mat.set_shader_parameter("route_width",PackedFloat32Array(layout.w))
 	mat.set_shader_parameter("tee_area",Vector4(tee.x,tee.z,8,5))
-	mat.set_shader_parameter("green",Vector4(green_center.x,green_center.y,green_radii.x,green_radii.y))
 	_configure_turf(mat)
 	terrain_mesh=mesh_node(st.commit(),mat,Vector3.ZERO)
 	terrain_mesh.name="ContinuousPlayingSurface"
@@ -428,7 +274,14 @@ func _shade_woodland_floor() -> void:
 	mat.set_shader_parameter("canopy_extent", Vector2(width, height) * texel_size)
 
 func _build_flag() -> void:
-	cylinder(pin + Vector3(0,2.15,0),0.047,4.5,Color("f7eed6"))
+	pin_flag = _flag_at(pin,hole_index)
+	if layout.has("other_flag"):
+		var at := green_center + Vector2(layout.other_flag[0],layout.other_flag[1])
+		other_flag = _flag_at(ground_point(at.x,at.y,0.1),16-hole_index)
+		other_flag.name = "OtherFlag"
+
+func _flag_at(base: Vector3, number: int) -> MeshInstance3D:
+	cylinder(base + Vector3(0,2.15,0),0.047,4.5,Color("ffd72c") if course_id=="magnolia" else Color("f7eed6"))
 	var panel := PlaneMesh.new()
 	panel.orientation = PlaneMesh.FACE_Z
 	panel.size = Vector2(1.55, 0.91)
@@ -437,13 +290,21 @@ func _build_flag() -> void:
 	panel.subdivide_depth = 4
 	var cloth := ShaderMaterial.new()
 	cloth.shader = preload("res://game/pin_flag.gdshader")
-	pin_flag = mesh_node(panel, cloth, pin + Vector3.UP * 4.38)
-	pin_flag.extra_cull_margin = 0.55
+	if course_id == "magnolia":
+		cloth.set_shader_parameter("flag_color",Color("ffdc26"))
+	elif course_id == "st_andrews":
+		cloth.set_shader_parameter("flag_color",Color("fffbed") if number < 9 else Color("ec3721"))
+	var flag := mesh_node(panel, cloth, base + Vector3.UP * 4.38)
+	flag.extra_cull_margin = 0.55
+	return flag
 
 func set_flag_wind(value: Vector2) -> void:
 	if is_instance_valid(pin_flag):
 		pin_flag.rotation.y = -value.angle()
 		pin_flag.material_override.set_shader_parameter("wind_speed", value.length())
+	if is_instance_valid(other_flag):
+		other_flag.rotation.y = -value.angle()
+		other_flag.material_override.set_shader_parameter("wind_speed", value.length())
 
 func _instances(mesh: Mesh, transforms: Array, color: Color) -> void:
 	var mm := MultiMesh.new()
@@ -520,6 +381,49 @@ func _instances_authored(mesh: Mesh, poses: Array, surface: Material=null) -> vo
 	grove.lod_bias = 0.8
 	add_child(grove)
 
+func _build_surveyed_trees(species: Array[Mesh]) -> void:
+	# Canopy peaks are estimates of trunk locations. Use the same accepted
+	# trees and crown heights for collisions, ground shading and the book.
+	var stands := {}
+	var points: Array = mapped.plan.trees
+	for i in range(0,points.size(),3):
+		var x: float = points[i]*0.1
+		var z: float = points[i+1]*0.1-length_m
+		var h: float = points[i+2]*0.1
+		var p := ground_point(x,z)
+		if lie_at(p) in ["WATER","GREEN","TEE"]: continue
+		trees.append(Vector3(x,p.y+h*0.5,z))
+		var kind := 1
+		var spread := 1.0
+		match course_id:
+			"magnolia":
+				kind = 1 if i%5==0 else (0 if i%2 else 3)
+				spread = 0.88
+			"pinehurst_2": kind = 3 if i%4 else 0
+			"pebble_beach": spread = 1.45
+			"torrey_south":
+				kind = 0 if i%5 else 1
+				spread = 1.28
+			"sawgrass": kind = 1 if i%4 else 3
+		var width := h/16.0*spread
+		var basis := Basis(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(width,h/16.0,width))
+		var key := Vector3i(kind,floori(x/105.0),floori(z/120.0))
+		if not stands.has(key): stands[key] = []
+		stands[key].append(Transform3D(basis,p))
+	# The live oak at the clubhouse has a broad, low crown. Use the
+	# mapped trunk and the height of the corresponding LiDAR peak.
+	if layout.has("oak"):
+		var site := green_center + Vector2(layout.oak[0],layout.oak[1])
+		var nearby := site.y >= -length_m-65 and site.y <= 45
+		var y := height_at(site.x,site.y) if nearby else mapped.context_height(site)
+		var trunk := Vector3(site.x,y,site.y)
+		if nearby: trees.append(trunk + Vector3.UP*8.5)
+		var oak := mesh_node(species[1],null,trunk)
+		oak.scale = Vector3(2.35,1.06,2.35)
+		oak.name = "ClubhouseOak"
+	for key: Vector3i in stands:
+		_instances_authored(species[key.x],stands[key])
+
 func _build_authored_trees() -> bool:
 	var species: Array[Mesh] = [
 		_woodland_mesh("res://game/assets/models/tree_pine_a.glb"),
@@ -528,88 +432,28 @@ func _build_authored_trees() -> bool:
 		_woodland_mesh("res://game/assets/models/tree_mature_pine.glb")
 	]
 	if species.has(null): return false
-	var groves := {}
-	# Shape the tree line along the mowing edge, with a denser wall of taller
-	# pines on the closing tee and pockets of hardwoods behind the greens.
-	var count := 154 + int(length_m / 7.0)
-	for i in range(count):
-		var side := 1.0 if i%2 else -1.0
-		var z := rng.randf_range(-length_m-65,48)
-		var offset := rng.randf_range(43,148)
-		var close_pines := false
-		if i < 76:
-			z = -length_m*(i + rng.randf_range(0.0,1.0))/76.0
-			offset = fairway_width(z) + rng.randf_range(9.0,25.0)
-			if hole_index in [6,9,12,17] or (hole_index==10 and side>0):
-				offset -= 3.0
-				close_pines = true
-			if hole_index==17 and z > -155:
-				offset = 12.0 + absf(z)*0.043 + rng.randf_range(0,4.0)
-		elif i < 104:
-			z = -length_m - rng.randf_range(30,56)
-			offset = rng.randf_range(1,61)
-		var x := center_x(z)+side*offset
-		if absf(x)>152.0 or Vector2(x,z).distance_to(green_center)<28.0: continue
-		if hole_index in [8,17] and absf(x-green_center.x-12)<24.0 and z < -length_m-33: continue
-		var near_bridge := false
-		for b in bridges:
-			var mid := Vector2(b.x,b.y)
-			var half := Vector2(b.z,b.w)
-			var path := Geometry2D.get_closest_point_to_segment(Vector2(x,z),mid-half,mid+half)
-			if path.distance_to(Vector2(x,z))<6.0: near_bridge=true
-		if near_bridge: continue
-		# Leave room for roots and their bank between trunk and waterline.
-		if not creek_points.is_empty() and creek_distance(Vector2(x,z))<3.0: continue
-		var on_shore := false
-		for lake: Vector4 in ponds:
-			if in_ellipse(Vector3(x,0,z),lake+Vector4(0,0,3,3)): on_shore=true
-		if on_shore: continue
-		var p:=ground_point(x,z)
-		if lie_at(p) not in ["SECOND CUT","FIRST CUT"]: continue
-		var h := rng.randf_range(19.0 if close_pines else 14.0,28.0)
-		trees.append(Vector3(x,p.y+h*0.5,z))
-		var s: float=h/16.0
-		var basis:=Basis().rotated(Vector3.UP,rng.randf_range(0,TAU)).scaled(Vector3(s*rng.randf_range(0.86,1.08),s,s*rng.randf_range(0.86,1.08)))
-		var kind := 0
-		if close_pines: kind = 3 if i%3 else 0
-		elif i % 3 == 0: kind = 1
-		elif i % 7 == 0: kind = 2
-		elif i % 5 in [1, 2]: kind = 3
-		var key := Vector3i(kind, i % 2, floori(z / 120.0))
-		if not groves.has(key): groves[key] = []
-		groves[key].append(Transform3D(basis,p))
-	for key: Vector3i in groves:
-		_instances_authored(species[key.x], groves[key])
+	_build_surveyed_trees(species)
 	return true
 
-func _build_distant_woodland() -> void:
-	# The heightfield continues past the playing boundary on all four sides. Place
-	# these distant silhouettes in that margin so they stay grounded on flyovers.
-	var border_rng := RandomNumberGenerator.new()
-	border_rng.seed = 15451 + hole_index * 229
+func _build_mapped_woodland() -> void:
 	var poses: Array[Transform3D] = []
 	var atlas_data: Array[Color] = []
-	for layer in range(2):
-		for side in range(4):
-			var lateral := side < 2
-			var end := 47.0 if lateral else 166.0
-			var along := -length_m - 76.0 if lateral else -166.0
-			while along < end:
-				var depth := border_rng.randf_range(0.0, 4.5) + layer * 9.5
-				var x := along
-				var z := 47.0 + depth if side == 2 else -length_m - 68.0 - depth
-				if lateral:
-					x = (158.5 + depth) * (-1.0 if side == 0 else 1.0)
-					z = along
-				var height := border_rng.randf_range(13.0, 23.0) + 4.0 * layer
-				if border_rng.randf() < 0.15:
-					height *= 0.62
-				var width := height * border_rng.randf_range(0.84, 1.24)
-				var position := Vector3(x, base_height_at(x,z) + height * 0.47, z)
-				poses.append(Transform3D(Basis.from_scale(Vector3(width,height,1.0)), position))
-				var species := border_rng.randi_range(0,3)
-				atlas_data.append(Color(species / 3.0, border_rng.randf(), layer, border_rng.randf()))
-				along += border_rng.randf_range(5.0, 9.6)
+	var points: Array = layout.woodland
+	for i in range(0,points.size(),3):
+		var p := Vector2(points[i],points[i+1]-length_m)
+		var height: float = points[i+2]
+		var width := height*1.12
+		var distance := maxf(absf(p.x)-175.0,maxf(p.y-65.0,-length_m-95.0-p.y))
+		if distance<0.0 and mapped.lie_at(p)=="WATER": continue
+		var base := mapped.context_height(p) if distance>=0 else terrain_height_at(p.x,p.y)
+		var position := Vector3(p.x,base+height*0.44,p.y)
+		poses.append(Transform3D(Basis.from_scale(Vector3(width,height,1.0)),position))
+		var species := rng.randi_range(0,3)
+		atlas_data.append(Color(species/3.0,rng.randf(),smoothstep(0,210,distance),rng.randf()))
+	_place_woodland(poses,atlas_data)
+
+func _place_woodland(poses: Array[Transform3D],atlas_data: Array[Color]) -> void:
+	if poses.is_empty(): return
 	var instances := MultiMesh.new()
 	instances.transform_format = MultiMesh.TRANSFORM_3D
 	instances.use_custom_data = true
@@ -674,47 +518,6 @@ func _build_trees() -> void:
 		_instances(needles,pine_foliage[i],leaf_color)
 		_instances(crown,broad_foliage[i],leaf_color)
 
-func _build_landscape() -> void:
-	# Real slopes and spurs keep their parallax when the ball camera climbs.
-	var noise := FastNoiseLite.new()
-	noise.seed = 377
-	noise.frequency = 0.0031
-	noise.fractal_octaves = 4
-	var base_radius := 225.0 + length_m * 0.50
-	const SPOKES := 384
-	const BANDS := 13
-	for layer in range(3):
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var radius := base_radius + 195.0 * layer
-		for spoke in range(SPOKES):
-			var angle := TAU * spoke / SPOKES
-			var direction := Vector2(cos(angle), sin(angle))
-			var point := direction * radius
-			var peak := 11.0 + layer * 8.0 + noise.get_noise_2dv(point) * (12.0 + 6.0 * layer)
-			for band in range(BANDS):
-				var depth := band / float(BANDS - 1)
-				var bend := noise.get_noise_2dv(point * 3.3 + Vector2(depth * 70.0, 0.0))
-				var run := 128.0 + bend * 55.0
-				var planar := direction * (radius - (1.0 - depth) * run)
-				var folds := noise.get_noise_2dv(planar * 6.5)
-				var altitude := lerpf(-60.0, peak, depth) + sin(depth * PI) * (bend * 8.0 + folds * 7.0)
-				altitude += noise.get_noise_2dv(planar * 17.0) * 3.3 * depth
-				st.add_vertex(Vector3(planar.x, altitude, planar.y - length_m * 0.5))
-		for spoke in range(SPOKES):
-			var next := ((spoke + 1) % SPOKES) * BANDS
-			for band in range(BANDS - 1):
-				var start := spoke * BANDS + band
-				for index in [start, start + 1, next + band, next + band, start + 1, next + band + 1]:
-					st.add_index(index)
-		st.generate_normals()
-		var mat := ShaderMaterial.new()
-		mat.shader = preload("res://game/ridgeline.gdshader")
-		mat.set_shader_parameter("distance_layer", float(layer))
-		mat.set_shader_parameter("canopy_grain", preload("res://game/assets/landscape/turf-grain.jpg"))
-		var hills := mesh_node(st.commit(), mat, Vector3.ZERO)
-		hills.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
 func _understory_mesh(path: String) -> Mesh:
 	var plant := _mesh_from_scene(path)
 	# The GLB paint carries both foliage and flower colors on one opaque surface.
@@ -731,15 +534,18 @@ func _build_details() -> void:
 	var grass_beds := {}
 	# Sedge grows in drifts at the mowing edge. Breaking the beds into strips
 	# lets the renderer discard the rough behind the player's camera.
-	for drift in range(170):
+	var sandy := course_id == "pinehurst_2"
+	var links := course_id == "st_andrews"
+	for drift in range(285 if sandy or links else 170):
 		var z := plants_rng.randf_range(-length_m - 36.0, 30.0)
 		var side := -1.0 if drift % 2 == 0 else 1.0
-		var x := center_x(z) + side * (fairway_width(z) + plants_rng.randf_range(8.0, 26.0))
+		var x := center_x(z) + side * (fairway_width(z) + plants_rng.randf_range(0.5 if sandy else 8.0, 26.0))
 		var key := Vector2i(drift % 2, floori(z / 140.0))
 		for tuft in range(plants_rng.randi_range(4, 9)):
 			var pos := ground_point(x + plants_rng.randf_range(-2.8, 2.8), z + plants_rng.randf_range(-4.4, 4.4), -0.035)
-			if lie_at(pos) != "SECOND CUT" or pos.distance_to(pin) < 24.0: continue
+			if lie_at(pos) not in ["SECOND CUT","NATIVE SAND"] or pos.distance_to(pin) < (14.0 if sandy else 24.0): continue
 			var size := plants_rng.randf_range(0.32, 0.76)
+			if sandy or links: size *= 1.85
 			var axes := Basis(Vector3.UP, plants_rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * size)
 			if not grass_beds.has(key): grass_beds[key] = []
 			grass_beds[key].append(Transform3D(axes, pos))
@@ -762,10 +568,11 @@ func _build_details() -> void:
 			fern_beds[key].append(Transform3D(axes, pos))
 	for bed in fern_beds.values():
 		_instances_authored(fern, bed)
-	var sign := mesh_node(_mesh_from_scene("res://game/assets/models/tee_sign.glb"), null, ground_point(tee.x - 7.4, tee.z - 1.8))
+	var offset := 6.1 if course_id == "pebble_beach" and hole_index == 17 else 7.4
+	var sign := mesh_node(_mesh_from_scene("res://game/assets/models/tee_sign.glb"), null, ground_point(tee.x - offset, tee.z - 1.8))
 	sign.rotation.y = 0.32
 	var hole_name := Label3D.new()
-	hole_name.text = Data.HOLES[hole_index][0]
+	hole_name.text = Data.holes(course_index)[hole_index][0]
 	hole_name.font = preload("res://game/assets/fonts/LibreBaskerville.ttf")
 	hole_name.font_size = 44
 	hole_name.pixel_size = 0.00345 * minf(1.0, 13.0/hole_name.text.length())
@@ -774,7 +581,7 @@ func _build_details() -> void:
 	hole_name.modulate = Color("f4e8d0")
 	sign.add_child(hole_name)
 	var par := Label3D.new()
-	par.text = "HOLE %02d   /   PAR %d" % [hole_index + 1, Data.HOLES[hole_index][1]]
+	par.text = "HOLE %02d   /   PAR %d" % [hole_index + 1, Data.holes(course_index)[hole_index][1]]
 	par.font = preload("res://game/assets/fonts/NotoSans-Bold-Latin.ttf")
 	par.font_size = 38
 	par.pixel_size = 0.0021
@@ -831,12 +638,17 @@ func _build_flowers() -> void:
 		_instances_authored(bank,beds[shade],flowers)
 
 func _build_clubhouse() -> void:
-	if hole_index not in [0,8,9,17]: return
+	if not layout.has("clubhouse"): return
 	var building := _mesh_from_scene("res://game/assets/models/magnolia_clubhouse.glb")
 	if building == null: return
 	for surface in range(building.get_surface_count()):
 		var finish := building.surface_get_material(surface) as StandardMaterial3D
 		finish.vertex_color_use_as_albedo = true
-	var position_xz := Vector2(-68,22) if hole_index in [0,9] else green_center+Vector2(12,-52)
-	var clubhouse := mesh_node(building,null,ground_point(position_xz.x,position_xz.y,-0.25))
-	clubhouse.name = "MagnoliaClubhouse"
+	var face: Array = layout.clubhouse
+	var at := green_center + Vector2(face[0],face[1])
+	var floor_y := mapped.context_height(at) if face[1] < -95 or at.y > 65 else height_at(at.x,at.y)
+	var clubhouse := mesh_node(building,null,Vector3(at.x,floor_y-0.3,at.y))
+	clubhouse.rotation.y = face[2]
+	clubhouse.name = "AugustaClubhouse"
+	var size := building.get_aabb().size
+	buildings.append([at,Vector2(size.x,size.z)*0.5,clubhouse.rotation.y])
