@@ -2,14 +2,11 @@ extends RefCounted
 ## A single hole from a surveyed course. One mask supplies the ball, turf and
 ## yardage book. Only the current hole needs a texture or unpacked elevation grid.
 const Layouts = preload("res://game/layouts.gd")
+const CourseMask = preload("res://game/course_mask.gd")
 const ORIGIN := Vector2(-175,65)
 const STEP := 2.5
 const COLS := 141
-const SCALE := 4 # quarter-metre classification, bilinear edges on screen
-const CUT := Color(0.4,0,0,0)
-const FAIR := Color(1,0,0,0)
-const GREEN := Color(0,1,0,0)
-const SAND := Color(0,0,1,0)
+const SCALE := 4 # texels per metre, with sub-texel distances to the cuts
 const WATER := Color(0,0,0,1)
 
 static var _course_path := ""
@@ -58,15 +55,13 @@ func _init(id: String, hole: int, yards: int, alternate: bool) -> void:
 	cup_height = _sample(cup.x,cup.y)
 	cup_grade = (Vector2(_sample(cup.x+1,cup.y)-_sample(cup.x-1,cup.y),
 		_sample(cup.x,cup.y+1)-_sample(cup.x,cup.y-1))*0.5).limit_length(0.024)
-	mask = Image.create_empty(350*SCALE,ceili((length_m+160)*SCALE),false,Image.FORMAT_RGBA8)
-	extent = Vector2(mask.get_size()) / SCALE
 	green_bounds = Rect2(center,Vector2.ZERO)
-	if not native_sand: _paint("cut",center,CUT)
-	_paint("fairway",center,FAIR)
-	_paint("green",center,GREEN)
-	_paint("bunker",center,SAND)
-	_paint("road",center,Color(0,1,1,0))
-	_paint("water",center,WATER)
+	for ring: Array in plan.green:
+		for i in range(0,ring.size(),2):
+			green_bounds = green_bounds.expand(center + Vector2(ring[i],ring[i+1])*0.1)
+	var size := Vector2i(350*SCALE,ceili((length_m+160)*SCALE))
+	extent = Vector2(size) / SCALE
+	mask = CourseMask.new().rasterize(plan,size,ORIGIN-center,SCALE,native_sand)
 	mask.generate_mipmaps()
 	texture = ImageTexture.create_from_image(mask)
 
@@ -117,40 +112,19 @@ func height_at(x: float, z: float) -> float:
 	return lerpf(cup_height+delta.dot(cup_grade),height,smoothstep(1.5,5,delta.length()))
 
 func lie_at(p: Vector2) -> String:
-	var u := clampi(floori((p.x-ORIGIN.x)*SCALE),0,mask.get_width()-1)
-	var v := clampi(floori((ORIGIN.y-p.y)*SCALE),0,mask.get_height()-1)
-	var pixel := mask.get_pixel(u,v)
-	if pixel.a > 0.5: return "WATER"
-	if pixel.b > 0.5 and pixel.g > 0.5: return "ROAD"
+	# Match the level-zero bilinear lookup in the course shader. Sampling a
+	# single nearest texel would move the lie by up to 18 cm at diagonal cuts.
+	var texel := (p-ORIGIN)*Vector2(SCALE,-SCALE)-Vector2(0.5,0.5)
+	texel = texel.clamp(Vector2.ZERO,Vector2(mask.get_size())-Vector2.ONE)
+	var x := mini(int(texel.x),mask.get_width()-2)
+	var y := mini(int(texel.y),mask.get_height()-2)
+	var pixel := mask.get_pixel(x,y).lerp(mask.get_pixel(x+1,y),texel.x-x).lerp(
+		mask.get_pixel(x,y+1).lerp(mask.get_pixel(x+1,y+1),texel.x-x),texel.y-y)
+	if pixel.a > 0.75: return "WATER"
+	if pixel.a < 0.25: return "ROAD"
 	if pixel.b > 0.5: return "BUNKER"
 	if pixel.g > 0.5: return "GREEN"
-	if pixel.r > 0.5: return "FAIRWAY"
-	if pixel.r > 0.0: return "FIRST CUT"
-	return "NATIVE SAND" if native_sand else "SECOND CUT"
-
-func _paint(key: String, center: Vector2, color: Color) -> void:
-	# Even-odd scan conversion handles interior rings (e.g. an island with
-	# its own apron, bunker and putting green). Fill spans in native code.
-	var rings: Array = plan.get(key,[]) + plan.get(key+"_holes",[])
-	if rings.is_empty(): return
-	var scans := {}
-	for ring in rings:
-		var a := (center + Vector2(ring[-2],ring[-1])*0.1 - ORIGIN)*Vector2(SCALE,-SCALE)
-		for i in range(0,ring.size(),2):
-			var point := center + Vector2(ring[i],ring[i+1])*0.1
-			if key == "green": green_bounds = green_bounds.expand(point)
-			var b := (point-ORIGIN)*Vector2(SCALE,-SCALE)
-			var lo := maxi(0,ceili(minf(a.y,b.y)-0.5))
-			var hi := mini(mask.get_height(),ceili(maxf(a.y,b.y)-0.5))
-			if hi > lo:
-				var slope := (b.x-a.x)/(b.y-a.y)
-				for y in range(lo,hi):
-					if not scans.has(y): scans[y] = []
-					scans[y].append(clampi(ceili(a.x+(y+0.5-a.y)*slope-0.5),0,mask.get_width()))
-			a = b
-	for y: int in scans:
-		var ends: Array = scans[y]
-		ends.sort()
-		for j in range(0,ends.size()-1,2):
-			if ends[j+1] > ends[j]:
-				mask.fill_rect(Rect2i(ends[j],y,ends[j+1]-ends[j],1),color)
+	if native_sand: return "FAIRWAY" if pixel.r > 0.5 else "NATIVE SAND"
+	if pixel.r > 0.75: return "FAIRWAY"
+	if pixel.r > 0.25: return "FIRST CUT"
+	return "SECOND CUT"
