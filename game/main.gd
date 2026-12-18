@@ -64,6 +64,7 @@ var round_tees: int = 0
 var record_tees: int = 0
 var preferences_path: String = "user://preferences.cfg"
 var drills = preload("res://game/practice_drills.gd").new()
+var tour = preload("res://game/personal_tour.gd").new()
 var practice_active: bool = false
 var practice_station: int = 0
 var practice_settings: Dictionary = {}
@@ -353,7 +354,7 @@ func record_book(value: int=-1) -> Dictionary:
 	return book.club_tees
 
 func start_practice() -> void:
-	if online.active or practice_active: return
+	if online.active or practice_active or tour.active: return
 	practice_settings={"course":course_index,"mode":mode,"player_count":player_count,"round_length":round_length,"nine_side":nine_side,"remote":remote_timing_enabled}
 	# The three practice stations are calibrated on Chinese Fir.
 	course_index = 0
@@ -372,9 +373,12 @@ func set_practice_station(value: int) -> void:
 
 func retry_practice(keep_setup: bool=true) -> void:
 	if not practice_active or help_open or state=="pause": return
+	reset_station(practice_origin, Vector2.ZERO, keep_setup)
+
+func reset_station(origin: Vector3, breeze: Vector2, keep_setup: bool) -> void:
 	var saved: Array=[club,shot_style,spin,aim,planned_power]
-	players[0].pos=practice_origin; players[0].strokes=0; players[0].done=false
-	wind=Vector2.ZERO; velocity=Vector3.ZERO; replay_path.clear()
+	players[0].pos=origin; players[0].strokes=0; players[0].done=false
+	wind=breeze; velocity=Vector3.ZERO; replay_path.clear()
 	breakfast_offer=false; pending_shot_records.clear(); result_title=""; result_detail=""; last_shot=""
 	_prepare_turn()
 	if keep_setup:
@@ -385,6 +389,7 @@ func retry_practice(keep_setup: bool=true) -> void:
 
 func return_to_menu() -> void:
 	if online.active: return
+	if tour.active: tour.leave()
 	if practice_active:
 		course_index = practice_settings.course
 		mode=practice_settings.mode; player_count=practice_settings.player_count
@@ -549,6 +554,7 @@ func set_mobile_shadows(phone: bool) -> void:
 
 func _ready() -> void:
 	online.game=self
+	tour.attach(self)
 	RenderingServer.set_default_clear_color(Color("b5d4cf"))
 	var world := WorldEnvironment.new()
 	var env := Environment.new()
@@ -865,11 +871,13 @@ func start_round() -> void:
 	players.clear(); hole_index=0; player_index=0; skin_pot=1; last_shot=""; help_open=false; record_notice=""
 	breakfast_offer=false; pending_shot_records.clear(); breakfast_flash=0.0
 	if mode==CLOSEST_TO_PIN: round_length=3
-	if practice_active: round_holes=[13]
+	if tour.active: round_holes=tour.stop.holes.duplicate()
+	elif practice_active: round_holes=[13]
 	elif mode==CLOSEST_TO_PIN: round_holes=challenge_holes().duplicate()
 	elif round_length==3 and amen_corner: round_holes=Data.COURSES[course_index].trio.duplicate()
 	else: round_holes=select_round_holes(round_length,nine_side)
-	round_position=0; hole_index=round_holes[0]
+	round_position=tour.starting_position() if tour.active else 0
+	hole_index=round_holes[round_position]
 	if mode==1 and player_count<2: player_count=2
 	for i in range(player_count):
 		players.append({"golfer":roster[i],"tag":player_tags[i],"scores":[],"strokes":0,"pos":Vector3.ZERO,"done":false,"skins":0,"breakfast_used":false,"challenge_results":[],"challenge_shot":{}})
@@ -901,6 +909,7 @@ func start_hole() -> void:
 	wind=Vector2(sin(hole_index*2.6+0.7),cos(hole_index*1.7))*float(3+hole_index%7)
 	for p in players:
 		p.strokes=0; p.pos=course.tee; p.done=false; p.challenge_shot={}
+	if tour.active: tour.prepare_hole()
 	player_index=0; hole_done=false; overview=false; last_shot=""
 	_prepare_turn()
 
@@ -924,6 +933,9 @@ func _prepare_turn() -> void:
 		elif distance_to_pin() <= stock*Data.SHOT_STYLES[1].range:
 			shot_style=1
 	spin=0; focus_paused=false
+	if tour.active and players[0].strokes==0 and tour.stop.has("club"):
+		club=tour.stop.club
+		shot_style=tour.stop.get("style",0)
 	_set_initial_aim()
 	cancel_swing_input()
 	trail.clear(); _draw_trail(); _build_golfer()
@@ -1083,7 +1095,7 @@ func change_club(delta: int) -> void:
 
 func shoot(power: float, error: float=0.0, path: float=0.0) -> void:
 	if not can_control_turn() or state!="aim": return
-	breakfast_offer=not practice_active and mode!=CLOSEST_TO_PIN and round_position==0 and players[player_index].strokes==0 and not players[player_index].breakfast_used and ball_pos.distance_to(course.tee)<0.5
+	breakfast_offer=not tour.active and not practice_active and mode!=CLOSEST_TO_PIN and round_position==0 and players[player_index].strokes==0 and not players[player_index].breakfast_used and ball_pos.distance_to(course.tee)<0.5
 	pending_shot_records.clear()
 	record_notice=""
 	shot_range=club_range()
@@ -1284,6 +1296,7 @@ func _water_drop() -> Vector3:
 	return last_safe
 
 func _penalty(reason: String) -> void:
+	if tour.active and state!="flight": return
 	if sound_enabled and reason=="WATER": audio.splash()
 	if mode==CLOSEST_TO_PIN:
 		_finish_challenge_shot(false,reason)
@@ -1295,6 +1308,7 @@ func _penalty(reason: String) -> void:
 	_finish_shot(reason+" · +1 PENALTY", shot_comment("PENALTY")+" · "+relief)
 
 func _sink() -> void:
+	if tour.active and state!="flight": return
 	if sound_enabled: audio.sink(practice_active or players[player_index].strokes<=Data.holes(course_index)[hole_index][1])
 	if practice_active:
 		ball_pos=course.pin; _sync_ball_visual(); ball.visible=false; _finish_shot("IN THE CUP!", shot_measurements()+" · Right in the cup."); return
@@ -1307,6 +1321,9 @@ func _sink() -> void:
 	result_title=Data.score_name(players[player_index].strokes,Data.holes(course_index)[hole_index][1])
 	result_detail="%d strokes · %s" % [players[player_index].strokes,shot_comment("HOLED")]
 	state="result"; result_time=0; trail.append(ball_pos)
+	if tour.active:
+		tour.settled()
+		return
 	var par: int=Data.holes(course_index)[hole_index][1]
 	var origin_yards: float=Vector2(shot_origin.x-course.pin.x,shot_origin.z-course.pin.z).length()/YARD
 	var reason: String=""
@@ -1320,6 +1337,7 @@ func _sink() -> void:
 	online.queue_settle()
 
 func _finish_shot(title: String="", detail: String="") -> void:
+	if tour.active and state!="flight": return
 	if mode==CLOSEST_TO_PIN:
 		_finish_challenge_shot()
 		return
@@ -1338,6 +1356,9 @@ func _finish_shot(title: String="", detail: String="") -> void:
 	result_title=title if title!="" else shot_comment()
 	result_detail=detail if detail!="" else "%s · %s to the cup" % [shot_measurements(),distance_text()]
 	state="result"; result_time=0
+	if tour.active:
+		tour.settled()
+		return
 	var great: String=""
 	if title=="" and club==0 and players[player_index].strokes==1 and course.lie_at(ball_pos) in ["FAIRWAY","FIRST CUT"]:
 		if _record("longest_drive",shot_distance,false,players[player_index].tag,"%d yd drive"%roundi(shot_distance)):
@@ -1506,6 +1527,7 @@ func advance_turn() -> void:
 
 func next_hole() -> void:
 	if not can_control_turn(): return
+	if tour.active and state!="scorecard": return
 	if online.active and (not hole_done or state!="scorecard"): return
 	if not hole_done:
 		state=score_return; return
@@ -1689,6 +1711,7 @@ func _input(event: InputEvent) -> void:
 			record_calibration_sample(); return
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
+		if tour.active and tour.handle_key(event.keycode): return
 		if state=="name_entry":
 			if event.keycode==KEY_ESCAPE: state="menu"
 			elif event.keycode==KEY_BACKSPACE: name_entry_value=name_entry_value.left(maxi(0,name_entry_value.length()-1))

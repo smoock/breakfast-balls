@@ -58,6 +58,7 @@ func sync() -> void:
 		return
 	var stamp := ""
 	match screen:
+		"tour": stamp = str([game.tour.index, _wide_picker()])
 		"courses": stamp = str([hud.course_picker.preview, hud.course_picker.tees, size])
 		"home", "setup": stamp = str([game.course_index, game.tees])
 		"name_entry": stamp = str(game.name_entry_index)
@@ -71,7 +72,7 @@ func sync() -> void:
 		revision = stamp
 		_refresh_records()
 		return
-	var old_scroll := scroll.scroll_vertical if scroll and screen == page else 0
+	var old_scroll := scroll.scroll_vertical if scroll and screen == page and screen != "tour" else 0
 	page = screen
 	revision = stamp
 	queue_redraw()
@@ -115,6 +116,7 @@ func sync() -> void:
 	footer.add_theme_constant_override("separation", 8)
 	stack.add_child(footer)
 	match page:
+		"tour", "tour_result", "tour_recap": hud.tour_ui.mobile(self)
 		"home": _home()
 		"courses": _courses()
 		"setup": _setup()
@@ -165,7 +167,7 @@ func _place_sheet() -> void:
 
 func _draw() -> void:
 	if not sheet or page == "replay": return
-	if game.state not in ["menu", "leaderboard", "name_entry", "calibration"]:
+	if game.state not in ["menu", "leaderboard", "name_entry", "calibration", "tour", "tour_recap"]:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(DEEP, 0.52))
 		return
 	var vista: Texture2D = hud.vista
@@ -334,6 +336,7 @@ func _home() -> void:
 	_button(row, "Send feedback", "feedback")
 	_button(row, "Donate", "donate")
 	if hud.donation_message != "": _label(body, hud.donation_message, 13, MUTED)
+	if not game.online.active: _button(footer, "Personal Tour", "tour", false, true)
 	_button(footer, "Let’s golf   →", "play", true)
 
 func _wide_picker() -> bool:
@@ -566,9 +569,12 @@ func _settings() -> void:
 func _pause() -> void:
 	_title("Round paused", "Coffee Break")
 	if game.focus_paused: _label(body, "Paused when you left the game.", 15, MUTED)
+	if game.tour.active:
+		_button(body, "Tour stops", "tour")
+		_button(body, "Retry stop", "tour_retry")
 	_button(body, "How to swing", "help")
 	_button(body, "Send feedback", "feedback")
-	var leave := _button(body, "End round", "menu")
+	var leave := _button(body, "Clubhouse" if game.tour.active else "End round", "menu")
 	leave.add_theme_color_override("font_color", PEACH)
 	_button(footer, "Back to the fairway", "resume", true)
 

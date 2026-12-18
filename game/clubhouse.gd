@@ -156,16 +156,16 @@ func _team() -> void:
 
 # Keep the original eight targets in place when the extra pick appears.
 func _secret_golfer(selected: bool, lift: float) -> void:
-	var rect := Rect2(539,45,335,95)
+	var rect := Rect2(539,76,335,72)
 	var hovered := rect.has_point(hud.get_local_mouse_position())
 	var face := GOLD if selected else Color("24745c") if hovered else DEEP
 	var ink := INK if selected else CREAM
 	hud.plate(rect,face,36,CREAM if selected or hovered else BRASS,5)
-	hud.portrait(Vector2(590,92),42+lift*3,Data.BENGAL,CREAM if selected else GOLD)
+	hud.portrait(Vector2(581,112),30+lift*3,Data.BENGAL,CREAM if selected else GOLD)
 	var label := "GOLFER UNLOCKED!" if hud.just_unlocked else "SECRET MENU"
-	hud.text(Vector2(648,81),label,12,INK if selected else GOLD,hud.bold)
-	hud.text(Vector2(647,116),Data.GOLFERS[Data.BENGAL][0],28,ink,hud.display_font)
-	hud.glint(Vector2(841,75),9+3*lift,CREAM if selected else GOLD)
+	hud.text(Vector2(629,101),label,12,INK if selected else GOLD,hud.bold)
+	hud.text(Vector2(628,133),Data.GOLFERS[Data.BENGAL][0],27,ink,hud.display_font)
+	hud.glint(Vector2(841,105),9+3*lift,CREAM if selected else GOLD)
 	hud.buttons.append([rect,"golfer:%d"%Data.BENGAL])
 
 func _profile() -> void:

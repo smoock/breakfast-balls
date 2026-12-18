@@ -45,6 +45,10 @@ Parsec requires no game SDK, App ID, submission fee, or game server. It streams 
 
 On a phone, swipe the fairway to aim and use the arrows for small changes. Hold the gold button to swing. For a draw or fade, move sideways inside the button with a club other than the putter. Slide off to cancel. During a local shot, tap **4×** or press **F** to speed up the flight and roll. Press again to return to normal speed. Online rooms always play at normal speed.
 
+## Personal Tour
+
+Choose **Personal Tour** in the Godot clubhouse to play a [12-stop solo season](PERSONAL_TOUR.md). Start with a 100-yard carry at Augusta, earn bronze to unlock the next stop, and replay any unlocked stop to improve your best. Checkpoints and medals stay on this device. No account is required.
+
 ## Golfer abilities
 
 Choose a play style with five ratings, each from 1–10 (higher is better). The eight starting golfers each have 30 points and different strengths. Ernie is the neutral all-rounder. The clubhouse and online-room selector show the same profiles used by gameplay.

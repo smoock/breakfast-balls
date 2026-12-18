@@ -65,7 +65,7 @@ func request_rematch() -> void:
 
 func _enter(local_seat: int) -> void:
 	if not active:
-		if game.practice_active: game.return_to_menu()
+		if game.practice_active or game.tour.active: game.return_to_menu()
 		saved_records_enabled=game.records_enabled
 		saved_setup={"player_tags":game.player_tags.duplicate(),"roster":game.roster.duplicate(),
 			"player_count":game.player_count,"mode":game.mode,"round_length":game.round_length,
