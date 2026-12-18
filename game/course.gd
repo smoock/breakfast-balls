@@ -93,6 +93,7 @@ func material(color: Color, roughness: float = 0.92) -> StandardMaterial3D:
 func _configure_turf(mat: ShaderMaterial) -> void:
 	mapped.configure_context(mat)
 	mat.set_shader_parameter("course_mask",mapped.texture)
+	mat.set_shader_parameter("edge_radius",CourseMap.CourseMask.EDGE_RADIUS)
 	mat.set_shader_parameter("map_extent",mapped.extent)
 	mat.set_shader_parameter("links",course_id == "st_andrews")
 	mat.set_shader_parameter("sandhills",mapped.native_sand)

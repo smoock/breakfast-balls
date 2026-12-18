@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Main=preload("res://game/main.gd")
+const CourseMap=preload("res://game/course_map.gd")
 var checks: int=0
 var failures: int=0
 
@@ -9,7 +10,51 @@ func check(ok: bool,label: String) -> void:
 	checks+=1
 	if not ok: failures+=1; printerr("FAIL: "+label)
 
+func check_mowing_lines() -> void:
+	# A 30 m diagonal crosses the sample grid at many different fractions.
+	# A nearest-texel classification or a blurred binary mask fails this test.
+	var map := CourseMap.new("pebble_beach",4,189,false)
+	var raster := CourseMap.CourseMask.new()
+	var size := Vector2i(32,32)*map.SCALE
+	var outer := [0,0,320,0,320,-320,0,-320]
+	var slope := [10,-21,310,-101,310,-280,10,-280]
+	var a := map.ORIGIN + Vector2(1,-2.1)
+	var b := map.ORIGIN + Vector2(31,-10.1)
+	var normal := (b-a).orthogonal().normalized()
+	for fixture in [
+		[{"cut":[slope]},"FIRST CUT","SECOND CUT"],
+		[{"cut":[outer],"fairway":[slope]},"FAIRWAY","FIRST CUT"],
+		[{"cut":[outer],"green":[slope]},"GREEN","FIRST CUT"],
+		[{"fairway":[outer],"bunker":[slope]},"BUNKER","FAIRWAY"],
+		[{"cut":[outer],"road":[slope]},"ROAD","FIRST CUT"],
+		[{"cut":[outer],"water":[slope]},"WATER","FIRST CUT"],
+		[{"fairway":[slope]},"FAIRWAY","NATIVE SAND"],
+	]:
+		map.native_sand = fixture[2] == "NATIVE SAND"
+		map.mask = raster.rasterize(fixture[0],size,Vector2.ZERO,map.SCALE,map.native_sand)
+		for i in range(32,225):
+			var p := a.lerp(b,i/256.0)
+			check(map.lie_at(p+normal*0.01)==fixture[1],"1 cm inside "+fixture[1])
+			check(map.lie_at(p-normal*0.01)==fixture[2],"1 cm outside "+fixture[1])
+
+	# Keep each class independent at a narrow island and next to a road.
+	var island := [50,-50,270,-50,270,-270,50,-270]
+	var patch := {
+		"water":[outer],"water_holes":[island],"green":[island],
+		"bunker":[[90,-90,130,-90,130,-130,90,-130]],
+		"road":[[145,-50,160,-50,160,-270,145,-270]],
+	}
+	map.native_sand = false
+	map.mask = raster.rasterize(patch,size,Vector2.ZERO,map.SCALE,false)
+	check(map.lie_at(map.ORIGIN+Vector2(4,-9))=="WATER","island shoreline")
+	check(map.lie_at(map.ORIGIN+Vector2(7,-9))=="GREEN","interior ring leaves turf")
+	check(map.lie_at(map.ORIGIN+Vector2(11,-11))=="BUNKER","overlapping channels do not create a road")
+	check(map.lie_at(map.ORIGIN+Vector2(15,-11))=="ROAD","road on land")
+	check(map.lie_at(map.ORIGIN+Vector2(9.02,-9.02))=="GREEN","bunker corner rounds off")
+	check(map.lie_at(map.ORIGIN+Vector2(9.18,-9.18))=="BUNKER","bunker corner stays close to the plan")
+
 func run() -> void:
+	check_mowing_lines()
 	var game=Main.new()
 	game.sound_enabled=false
 	game.records_enabled=false
@@ -24,6 +69,7 @@ func run() -> void:
 		check(course.terrain_mesh.mesh.get_surface_count()==1,"hole %d uses a continuous surface"%[hole+1])
 		var mat: ShaderMaterial = course.terrain_mesh.material_override
 		check(mat.get_shader_parameter("course_mask") == course.mapped.texture, "terrain uses the playable surface map")
+		check(mat.get_shader_parameter("edge_radius") == CourseMap.CourseMask.EDGE_RADIUS, "terrain decodes the same edge distances")
 		for kind in ["bunker", "water"]:
 			for ring in course.layout.get(kind, []):
 				var prev: Vector2 = course.green_center + Vector2(ring[-2], ring[-1])*0.1

@@ -11,6 +11,7 @@ uniform vec2 canopy_extent = vec2(350.0, 550.0);
 // The portable survey mask is shared with CourseMap.lie_at and the book.
 uniform sampler2D course_mask : repeat_disable, filter_linear_mipmap_anisotropic;
 uniform vec2 map_extent = vec2(0.0);
+uniform vec3 edge_radius;
 uniform bool links = false;
 uniform bool sandhills = false;
 uniform bool pacific = false;
@@ -66,22 +67,27 @@ void fragment() {
 	vec2 map_uv = vec2(p.x+175.0,65.0-p.y)/map_extent;
 	vec4 plan = open_ocean ? vec4(0.0,0.0,0.0,1.0) : texture(course_mask,map_uv);
 	vec4 border = open_ocean ? plan : textureLod(course_mask,map_uv,3.0);
-	if (!open_ocean && !surroundings) {
-		// Interpolate the quarter-metre steps at mapped bunker and putting
-		// edges without erasing a narrow peninsula or small pot bunker.
-		vec2 coverage = textureLod(course_mask,map_uv,1.0).gb;
-		plan.gb = mix(plan.gb,smoothstep(vec2(0.19),vec2(0.81),coverage),0.58);
-	}
 	if (surroundings) {
 		plan = surrounding_plan(p);
 		border = plan;
 	}
-	float road = min(plan.g,plan.b);
-	plan.gb -= vec2(road);
-	float fair = smoothstep(0.42,0.98,plan.r);
-	float first = smoothstep(0.0,0.4,plan.r);
-	float putting = plan.g;
-	float collar = max(putting,smoothstep(0.0,0.5,border.g));
+	// Recover distances in metres. At address a mowing line has a physical
+	// width. From the air let the prefiltered map take over as it gets smaller
+	// than a pixel, so the lines stay steady during camera movement.
+	float far_view = surroundings ? 1.0 : smoothstep(0.18,0.75,footprint);
+	float road_edge = (4.0*plan.a-1.0)*edge_radius.x;
+	float water_edge = (3.0-4.0*plan.a)*edge_radius.x;
+	float road = mix(inside_edge(road_edge,0.04),road_cover(plan.a),far_view);
+	float water = mix(inside_edge(water_edge,0.05),water_cover(plan.a),far_view);
+	float first_edge = (1.0-4.0*plan.r)*edge_radius.r;
+	float fair_edge = (sandhills ? 1.0-2.0*plan.r : 3.0-4.0*plan.r)*edge_radius.r;
+	float green_edge = (1.0-2.0*plan.g)*edge_radius.g;
+	float sand_edge = (1.0-2.0*plan.b)*edge_radius.b;
+	float fair = mix(inside_edge(fair_edge,0.040),sandhills ? plan.r : smoothstep(0.5,1.0,plan.r),far_view);
+	float first = sandhills ? fair : mix(inside_edge(first_edge,0.055),smoothstep(0.0,0.5,plan.r),far_view);
+	float putting = mix(inside_edge(green_edge,0.032),plan.g,far_view);
+	float collar = mix(inside_edge(green_edge-0.90,0.045),max(putting,smoothstep(0.0,0.5,border.g)),far_view);
+	float sand = mix(inside_edge(sand_edge,0.028),plan.b,far_view);
 	float short_cut = max(max(fair,tee),collar);
 
 	// Broad changes of grass colour follow the ground. Two independent scales of
@@ -106,9 +112,12 @@ void fragment() {
 	}
 	vec3 grass = mix(rough,vec3(0.232,0.363,0.177),first);
 	grass = mix(grass,fair_color,fair);
-	grass = mix(grass,vec3(0.256,0.408,0.185),collar);
+	// The perimeter pass follows the green, independent of the broad stripes.
+	// Let the nap turn along the collar and just inside the putting surface.
+	float perimeter = (1.0-smoothstep(0.40,0.47,-green_edge))*(1.0-far_view);
+	grass = mix(grass,vec3(0.266,0.411,0.193)*(1.0+0.024*tufts),collar);
 	float roll = tanh(2.8*sin((p.x-p.y*0.38)*1.41));
-	grass = mix(grass,vec3(0.389,0.515,0.270)*(1.0+0.014*roll),putting);
+	grass = mix(grass,vec3(0.389,0.515,0.270)*mix(1.0+0.014*roll,0.970,perimeter),putting);
 	grass = mix(grass,vec3(0.307,0.446,0.216)*(1.0+0.028*roll),tee);
 	grass *= 1.0 + mix(0.66*blades+0.073*tufts, (0.52-0.22*putting)*nap+0.037*tufts,short_cut);
 	grass *= 1.0 + growth*mix(0.13,0.04,putting);
@@ -135,28 +144,29 @@ void fragment() {
 		}
 		grass = mix(grass,cliff,stone*(1.0-short_cut));
 	}
-	grass = mix(grass,vec3(0.505,0.482,0.435)*(1.0+tufts*0.12+blades*0.22),road);
 	float relief = mix(blades*0.006,nap*mix(0.0024,0.00085,putting),short_cut);
 	relief = mix(relief,(straw.a-0.5)*0.008,litter);
 
-	float sand_edge = 1.0 - 2.0*border.b;
-	float sand = plan.b;
-	grass *= 1.0-0.16*(1.0-smoothstep(0.0,0.28,sand_edge));
 	// Bright quartz sand, soft occlusion at the lip and fine parallel rake lines.
+	float lip_shade = 1.0-smoothstep(0.0,0.50,-sand_edge);
+	grass *= 1.0-0.10*(1.0-smoothstep(0.0,0.12,sand_edge))*(1.0-far_view);
 	float rake = sin(p.x*49.0+sin(p.y*0.38)*3.0)*(1.0-smoothstep(0.025,0.092,footprint));
-	vec3 quartz = vec3(0.706,0.681,0.626)*(1.0+tufts*0.05+nap*0.16+rake*0.017);
-	quartz *= mix(1.0,0.68,smoothstep(-1.55,0.0,sand_edge));
+	vec3 quartz = vec3(0.651,0.626,0.571)*(1.0+tufts*0.05+nap*0.16+rake*0.017);
+	quartz *= 1.0-mix(0.21*lip_shade+0.15*(1.0-smoothstep(0.0,0.085,-sand_edge)),0.025,far_view);
 	float slope = 1.0-abs((mat3(INV_VIEW_MATRIX)*NORMAL).y);
 	quartz *= 1.0-0.29*smoothstep(0.01,0.15,slope);
 	if (links) {
 		// Layers of cut turf show at the steep lips of the pot bunkers.
-		float lip = 1.0-smoothstep(0.41,0.75,border.b);
+		float lip = mix(1.0-smoothstep(0.18,0.56,-sand_edge),1.0-smoothstep(0.41,0.75,border.b),far_view);
 		float layers = sin(world_pos.y*64.0+tufts*0.6)*(1.0-smoothstep(0.03,0.18,footprint));
 		vec3 sod = vec3(0.194,0.147,0.079)*(0.93+layers*0.22+blades*0.43);
 		quartz = mix(quartz,sod,lip*smoothstep(0.003,0.044,slope));
 	}
 	vec3 surface = mix(grass,quartz,sand);
+	surface = mix(surface,vec3(0.505,0.482,0.435)*(1.0+tufts*0.12+blades*0.22),road);
 	relief = mix(relief,nap*0.0015+rake*0.0011,sand);
+	// Catch sunlight on the cut turf above the sand without a second mesh.
+	relief -= 0.016*smoothstep(0.0,0.16,-sand_edge);
 
 	// Reconstruct a shallow bump from the actual screen footprint of each cut.
 	// Limit the gradient close up and fade before distant surfaces can shimmer.
@@ -166,8 +176,7 @@ void fragment() {
 	vec3 relief_slope = sign(det)*(dFdx(relief)*tx + dFdy(relief)*ty)/max(abs(det),0.0000001);
 	NORMAL = normalize(NORMAL-clamp(relief_slope,vec3(-0.21),vec3(0.21))*(1.0-smoothstep(0.018,0.115,footprint)));
 
-	float wet_edge = 2.5 - 5.0*border.a;
-	float water = plan.a;
+	float wet_edge = 2.5 - 5.0*water_cover(border.a);
 	float damp = 1.0-smoothstep(0.0,0.65,wet_edge);
 	// The damp fringe catches a narrow broken line of exposed soil.
 	float rim = 1.0-smoothstep(0.015,0.20,wet_edge-0.14*tufts-0.12*blades);
@@ -176,7 +185,7 @@ void fragment() {
 	ALBEDO = surface;
 	ROUGHNESS = mix(0.95,0.80,putting);
 	SPECULAR = mix(0.16,0.26,short_cut);
-	if (water>0.0) {
+	if (water>0.001) {
 		// A rippled normal reflects the WorldEnvironment panorama. Shift from
 		// green shallows to blue sky at grazing angles without a second camera.
 		vec2 wind = vec2(TIME*0.21,TIME*0.47);
@@ -206,7 +215,7 @@ void fragment() {
 			// Foam follows the mapped shoreline, including rocks that stand
 			// several metres offshore. Keep inland ponds and deep water calm.
 			if (!open_ocean && !surroundings) {
-				float coast = 1.0-textureLod(course_mask,vec2(p.x+175.0,65.0-p.y)/map_extent,5.7).a;
+				float coast = 1.0-water_cover(textureLod(course_mask,map_uv,5.7).a);
 				float crest = sin(coast*28.0+TIME*1.6+0.83*growth+0.24*swell.x);
 				float froth = smoothstep(-0.17,0.56,swell.x+tufts+0.41*crest+coast);
 				float surf = smoothstep(0.035,0.35,coast);
