@@ -1621,6 +1621,53 @@ func total_score(i: int) -> int:
 	for x in players[i].scores: s+=x
 	return s
 
+# Use only settled shots at this pin. The shared scores array covers earlier holes.
+func _pin_best() -> int:
+	if not online.active or state!="aim" or mode!=CLOSEST_TO_PIN: return -1
+	var best := -1
+	for player in players:
+		if player.done: best=maxi(best,player.challenge_shot.get("points",-1))
+	return best
+
+func pin_target_feet() -> int:
+	var best := _pin_best()
+	# An on-green finish scores 100 - ceil(feet), capped at 99.
+	# At 99 or 100 points, only a hole-in-one can improve or match the mark.
+	return 99-best if best>=0 and best<99 else 0
+
+func multiplayer_hint() -> String:
+	if not online.active or state!="aim" or players.size()<2: return ""
+	if mode==CLOSEST_TO_PIN:
+		var best := _pin_best()
+		if best<0: return ""
+		if best==100: return "Ace to tie this pin"
+		if best==99: return "Ace to lead this pin"
+		return "Pin lead · On green within %d ft"%pin_target_feet()
+	var player: Dictionary=players[player_index]
+	if mode==1:
+		# Only the last player can settle a skin with the next stroke.
+		var low := 999
+		var tied := false
+		for i in players.size():
+			if i==player_index: continue
+			if not players[i].done: return ""
+			if players[i].strokes<low:
+				low=players[i].strokes
+				tied=false
+			elif players[i].strokes==low: tied=true
+		if player.strokes+1<low:
+			return "Sink it for %d %s"%[skin_pot,"skin" if skin_pot==1 else "skins"]
+		if player.strokes+1==low and not tied:
+			return "Sink it to tie the hole" if round_position+1==round_length else "Sink it for a carryover"
+	elif round_position>0 and player.strokes==0:
+		var lead := total_score(player_index)
+		for i in players.size():
+			lead=mini(lead,total_score(i))
+		var back := total_score(player_index)-lead
+		var left := round_length-round_position
+		if back>0: return "%d back · %s"%[back,"Final hole" if left==1 else "%d holes left"%left]
+	return ""
+
 func relative_score(i: int) -> String:
 	if mode==CLOSEST_TO_PIN: return "%d PTS"%total_score(i)
 	var par: int=0
@@ -1678,7 +1725,7 @@ func _process(delta: float) -> void:
 		if axis!=0: adjust_aim(axis*minf(delta,0.05)*0.55)
 	_update_camera(delta)
 	# The projected target replaces the stock carry ring for planned shots.
-	marker.visible=state=="aim" and not help_open and club!=13 and planned_power==0.0 and not overview
+	marker.visible=state=="aim" and not help_open and club!=13 and planned_power==0.0 and not overview and not (online.active and online.view==2)
 	golfer.visible=state in ["aim","flight","result"] and not cup_closeup()
 	hud.queue_redraw()
 	if qa_mode:
@@ -1729,8 +1776,14 @@ func _update_camera(delta: float, instant: bool=false) -> void:
 		pos=target+Vector3(75,course.length_m*0.75,course.length_m*0.6)
 	elif online.active and online.view==2:
 		# Look back toward the incoming ball from just beyond the flag.
-		pos=course.pin+Vector3(9,7,-14)
-		target=course.pin.lerp(ball_pos,minf(0.5,12.0/maxf(1.0,course.pin.distance_to(ball_pos))))
+		# In portrait the pin needs to stay above the group board and centered
+		# between the edges, even when the golfer is still on the tee.
+		if get_viewport().get_visible_rect().size.aspect()<0.9:
+			pos=course.pin+Vector3(11,11,-19)
+			target=course.pin
+		else:
+			pos=course.pin+Vector3(9,7,-14)
+			target=course.pin.lerp(ball_pos,minf(0.5,6.0/maxf(1.0,course.pin.distance_to(ball_pos))))
 	elif state=="replay":
 		var index: int=clampi(int((replay_time/replay_duration)*maxi(1,replay_path.size()-1)),1,replay_path.size()-1)
 		var travel: Vector3=(replay_path[index]-replay_path[index-1]).normalized()

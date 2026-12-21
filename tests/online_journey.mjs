@@ -23,7 +23,8 @@ const browser = await chromium.launch({
     env: { ...process.env, EGL_PLATFORM: 'surfaceless', LIBGL_ALWAYS_SOFTWARE: '1' },
   }),
 });
-const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+// The guest can switch between desktop and phone controls without leaving the room.
+const contexts = await Promise.all([browser.newContext(), browser.newContext({ hasTouch: true })]);
 const pages = await Promise.all(contexts.map(context => context.newPage()));
 const errors = [];
 const checks = [];
@@ -103,6 +104,54 @@ async function swing(seat, skipResult = false) {
 async function advance(seat) {
   await pages[seat].locator('#canvas').focus();
   await pages[seat].keyboard.press('Enter');
+}
+
+async function checkPhoneSpectator() {
+  const desktop = guest.viewportSize();
+  const before = await state(guest);
+  await guest.setViewportSize({ width: 390, height: 844 });
+  for (const view of [1, 2, 0]) {
+    await wait(guest, () => {
+      const s = window.__breakfastBallsState;
+      const box = document.getElementById('canvas').getBoundingClientRect();
+      return s?.mobile_layout && s.touch_targets.overview &&
+        Math.abs(box.width / box.height - s.hud_size[0] / s.hud_size[1]) < 0.03;
+    });
+    const { hud_size: [width, height], touch_targets } = await state(guest);
+    const [x, y, w, h] = touch_targets.overview;
+    const box = await guest.locator('#canvas').boundingBox();
+    assert(x >= 0 && y >= 0 && x + w <= width && y + h <= height, 'camera control fits the phone');
+    assert(h * box.height / height >= 40, 'spectator control is large enough to tap');
+    await guest.touchscreen.tap(box.x + (x + w / 2) * box.width / width, box.y + (y + h / 2) * box.height / height);
+    await wait(guest, expected => window.__breakfastBallsState?.online_view === expected, view);
+    assert.equal((await state(host)).online_view, 0);
+  }
+  pass('tapping the phone spectator control cycles three views independently of the golfer');
+
+  const react = guest.locator('#online-react');
+  const options = guest.locator('#online-reactions');
+  const messages = ['Nice shot!', 'Get in!', 'Fore!', 'Breakfast Ball?'];
+  // Send the previously tested desktop reaction last so an old cheer cannot satisfy the check.
+  for (const index of [1, 2, 3, 0]) {
+    await react.tap();
+    await options.waitFor();
+    assert.equal(await react.getAttribute('aria-expanded'), 'true');
+    assert.equal(await guest.locator('#online-dialog').isVisible(), false);
+    assert.deepEqual(await options.locator('button').allTextContents(), messages);
+    if (index === 1 && !noRaster) {
+      await guest.screenshot({ path: fileURLToPath(new URL('online-phone-reactions.png', artifacts)) });
+    }
+    await options.locator(`button[data-reaction="${index}"]`).tap();
+    await options.waitFor({ state: 'hidden' });
+    assert.equal(await react.getAttribute('aria-expanded'), 'false');
+    await guest.locator('#canvas:focus').waitFor();
+    await host.locator('#online-cheers > div').filter({ hasText: 'BRAVO' }).filter({ hasText: messages[index] }).waitFor();
+  }
+  await guest.setViewportSize(desktop);
+  await wait(guest, () => window.__breakfastBallsState?.mobile_layout === false);
+  await settledPair('aim', 0);
+  assert.equal((await state(guest)).online_revision, before.online_revision);
+  pass('all four phone reactions reach the golfer and return focus without changing the turn');
 }
 
 try {
@@ -231,6 +280,7 @@ try {
   assert.match(await host.locator('#online-cheers').textContent(), /BRAVO/);
   assert.equal((await state(host)).online_revision, opening.online_revision);
   pass('reaction reaches the other player without advancing the round');
+  await checkPhoneSpectator();
 
   await guest.locator('#canvas').focus();
   await guest.keyboard.down('Space');
@@ -252,8 +302,20 @@ try {
   pass('focus loss cancels an unfinished online swing without pausing the room');
 
   for (let hole = 0; hole < 3; hole++) {
+    const tee = await state(host);
+    assert.equal(tee.pin_target_feet, 0);
+    assert.equal(tee.multiplayer_hint, '');
     await swing(0, hole === 1);
-    assert.match((await state(guest)).online_recap, /ALPHA/);
+    const [watching, takingShot] = await Promise.all(pages.map(state));
+    assert.match(takingShot.online_recap, /ALPHA/);
+    assert.equal(watching.multiplayer_hint, takingShot.multiplayer_hint);
+    assert.equal(watching.pin_target_feet, takingShot.pin_target_feet);
+    const points = Number(takingShot.online_recap.match(/(\d+) POINTS/)?.[1]);
+    assert(Number.isInteger(points));
+    assert.equal(takingShot.pin_target_feet, Math.max(0, 99 - points));
+    if (points < 99) assert(takingShot.multiplayer_hint.includes(`within ${99 - points} ft`));
+    else assert.match(takingShot.multiplayer_hint, /Ace to (lead|tie)/);
+    pass(`both golfers see the target to beat the opening score on pin ${hole + 1}`);
     if (hole === 0) {
       const before = await state(guest);
       await guest.reload();
@@ -263,6 +325,8 @@ try {
       assert.equal(after.online_seat, 1);
       assert.equal(after.online_revision, before.online_revision);
       assert.deepEqual(after.player_strokes, before.player_strokes);
+      assert.equal(after.multiplayer_hint, before.multiplayer_hint);
+      assert.equal(after.pin_target_feet, before.pin_target_feet);
       pass('refresh reconnects to the same seat and saved turn');
 
       await contexts[0].setOffline(true);
@@ -311,8 +375,13 @@ try {
     }
   }
   assert.equal(await guest.locator('#online-rematch').isVisible(), false);
+  await guest.locator('#online-room-details').click();
+  await guest.locator('#online-dialog[open]').waitFor();
   await host.locator('#online-rematch').click();
   await settledPair('aim', 0);
+  await guest.locator('#online-dialog').waitFor({ state: 'hidden' });
+  await guest.locator('#canvas:focus').waitFor();
+  pass('the rematch closes the guest’s open room details and restores game focus');
   for (const [seat, page] of pages.entries()) {
     const start = await state(page);
     assert.equal(await page.locator('#online-bar-code').textContent(), code);

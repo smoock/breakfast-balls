@@ -7,6 +7,31 @@ const baseURL = process.env.WEB_URL || 'http://127.0.0.1:8060';
 const browserOptions = { channel: process.env.BROWSER_CHANNEL || 'chrome', headless: true };
 const checks = [];
 const pass = message => { checks.push(message); console.log(`PASS ${message}`); };
+
+async function checkPhoneRoomFields(page, touch) {
+  // Native selects can silently crop their text even when the dialog itself fits.
+  await page.locator('#online-course').selectOption('sawgrass');
+  await page.locator('#online-trio').selectOption('1');
+  const cramped = await page.locator('#online-dialog').evaluate(dialog => {
+    const context = document.createElement('canvas').getContext('2d');
+    return [...dialog.querySelectorAll('select')].filter(select => {
+      if (!select.clientWidth) return false;
+      const style = getComputedStyle(select);
+      context.font = style.font;
+      const arrow = 18;
+      const available = select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - arrow;
+      return [...select.options].some(option => context.measureText(option.text).width > available);
+    }).map(select => select.id);
+  });
+  assert.deepEqual(cramped, [], 'golfer, course and round options fit beside the select arrows');
+  const join = page.getByRole('button', { name: 'Join with code' });
+  if (touch) await join.tap();
+  else await join.click();
+  const code = page.locator('#online-code');
+  await code.fill('ABC234');
+  assert(await code.evaluate(input => input.scrollWidth <= input.clientWidth), 'the six-character code fits');
+}
+
 const browser = await chromium.launch(browserOptions);
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -66,10 +91,9 @@ try {
   assert(await mobile.getByText('Hold Swing to build power.', { exact: false }).isVisible());
   await mobile.getByRole('button', { name: 'Close controls' }).tap();
   await mobile.getByRole('button', { name: 'Play online with friends' }).tap();
-  await mobile.getByRole('button', { name: 'Join with code' }).tap();
+  await checkPhoneRoomFields(mobile, true);
   assert(await mobile.getByRole('button', { name: 'Join room' }).isVisible());
   assert(await mobile.locator('#online-create').isHidden());
-  await mobile.locator('#online-code').fill('ABC234');
   await mobile.locator('#online-golfer-stats summary').tap();
   assert.equal(await mobile.getByRole('meter').count(), 5);
   await mobile.locator('#online-host').tap();
@@ -99,6 +123,10 @@ try {
   const previewURL = new URL(baseURL);
   previewURL.searchParams.set('preview', 'phone');
   await preview.goto(previewURL.href);
+  await preview.getByRole('button', { name: 'Play online with friends' }).click();
+  await checkPhoneRoomFields(preview, false);
+  await preview.getByRole('button', { name: 'Close online room' }).click();
+  pass('create and join fields fit on a 390px phone and in the desktop phone preview');
   await preview.getByRole('button', { name: 'Play in browser' }).click();
   await preview.waitForFunction(() => window.__breakfastBallsState?.mobile_layout, null, { timeout: 120000 });
   const previewBox = await preview.locator('#canvas').boundingBox();

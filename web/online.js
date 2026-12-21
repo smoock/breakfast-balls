@@ -3,7 +3,8 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const storageKey = 'breakfast-balls-online-v1';
-  const inviteCode = new URL(location.href).searchParams.get('room')?.toUpperCase();
+  const query = new URLSearchParams(location.search);
+  const inviteCode = query.get('room')?.toUpperCase();
   const invited = /^[A-Z0-9]{6}$/.test(inviteCode || '');
   let joining = invited;
   const golfers = ['Ernie Eggs', 'Thotty Scheffler', 'Rory Whacklroy', 'Ballin Morikowa', 'Jon Rahmlette', 'Bready Couples', 'Justin Thyme', 'Bubba Waffles', 'Bengal Benedict'];
@@ -42,7 +43,9 @@
   let lastReaction = -Infinity;
   const seenCheers = new Set();
   const cheerButtons = [...$('online-reactions').querySelectorAll('button')];
-  const roundTools = ['online-cover', 'online-reclaim', 'online-rematch', 'online-check', 'online-reactions'].map($);
+  const turnTools = [$('online-cover'), $('online-reclaim')];
+  const react = $('online-react');
+  let reactionsOpen = false;
 
   function message(value = '', error = false) {
     $('online-message').textContent = value;
@@ -114,6 +117,16 @@
     }));
   }
 
+  function showReactions(open) {
+    const phone = window.BreakfastLaunch?.phoneLayout;
+    const live = !stopped && room?.status === 'playing';
+    react.hidden = !phone || !live;
+    react.disabled = !connected;
+    reactionsOpen = !!(open && !react.hidden && connected);
+    react.setAttribute('aria-expanded', String(reactionsOpen));
+    $('online-reactions').hidden = !live || (phone && !reactionsOpen);
+  }
+
   function render() {
     const joined = !!(credentials && room && !stopped);
     const playing = joined && room.status !== 'lobby';
@@ -132,13 +145,15 @@
     $('online-host').disabled = $('online-guest').disabled = busy;
     $('online-create').disabled = busy;
     $('online-join').disabled = busy;
+    showReactions(reactionsOpen);
     if (!joined) return;
-    // Move the same controls into the room on phones. Keep the single toolbar
-    // row available for the room code and turn status, including in landscape.
-    const anchor = window.BreakfastLaunch?.phoneLayout ? $('online-roster') : $('online-leave');
-    if (anchor.parentElement !== roundTools[0].parentElement) anchor.before(...roundTools);
+    // On phones keep turn recovery at the top of Room, even in landscape.
+    const phone = window.BreakfastLaunch?.phoneLayout;
+    const anchor = phone ? $('online-room-recover') : $('online-recover');
+    if (anchor.parentElement !== turnTools[0].parentElement) anchor.before(...turnTools);
     const host = credentials.seat === 0;
     const live = room.status === 'playing';
+    const finished = room.status === 'finished';
     const ready = room.seats.filter(s => s.presence !== 'away').length;
     const blocked = starting || !connected || !!actionQueue.length;
     $('online-room-code').textContent = room.code;
@@ -151,12 +166,14 @@
     renderRoster();
     $('online-start').hidden = playing || !host;
     $('online-start').disabled = ready < 2 || ready !== room.seats.length || blocked;
-    $('online-rematch').hidden = !host || room.status !== 'finished';
+    $('online-rematch').hidden = !host || !finished;
     $('online-rematch').disabled = blocked;
     $('online-copy').hidden = playing;
     $('online-return').hidden = !playing;
-    $('online-lobby-hint').textContent = playing
-      ? 'If someone is away, another player can cover their turn. Return from Play online to resume a saved seat.'
+    $('online-return').textContent = finished ? 'Back to results' : 'Back to the round';
+    const rematchHint = host ? 'Choose Rematch to play again with this group.' : `Waiting for ${room.seats[0].name} to start a rematch.`;
+    $('online-lobby-hint').textContent = finished ? rematchHint
+      : live ? 'If someone is away, another player can cover their turn. Return from Play online to resume a saved seat.'
       : ready !== room.seats.length ? 'A golfer is away. Wait for them to return or free their seat.'
       : !host ? 'You’re in. Your host will start the round.'
       : ready < 2 ? 'Share your invite to bring a friend to the first tee.' : `${ready} golfers ready. Start when everyone is here.`;
@@ -170,12 +187,20 @@
     if (live) $('online-cover').textContent = `Cover ${activeName}’s turn`;
     $('online-reclaim').hidden = !(canSwitch && covered && credentials.seat === owner);
     $('online-cover').disabled = $('online-reclaim').disabled = blocked;
-    $('online-reactions').hidden = !live;
     for (const button of cheerButtons) button.disabled = !connected || performance.now() - lastReaction < 1100;
-    const watching = away ? `${activeName} is away` : covered ? `${room.seats[controller].name} covering ${activeName}` : `Watching ${activeName}`;
-    const turn = canAct() ? (covered ? `Covering ${activeName}` : 'Your turn') : watching;
-    let status = transientMessage || (starting ? 'Opening the course…' : !connected ? 'Reconnecting… your seat is saved' : actionQueue.length ? 'Saving…' : room.status === 'finished' ? 'Round complete' : turn);
-    if (!connected && failures > 4) status = 'Connection interrupted · retrying';
+    let status = `Watching ${activeName}`;
+    if (!connected) {
+      status = failures > 4 ? 'Connection interrupted · retrying' : 'Reconnecting… your seat is saved';
+      if (phone) status = 'Retrying…';
+    } else if (transientMessage) status = phone ? 'See Room' : transientMessage;
+    else if (starting) status = phone ? 'Loading…' : 'Opening the course…';
+    else if (actionQueue.length) status = 'Saving…';
+    else if (finished) {
+      status = phone ? 'Finished' : 'Round complete';
+      if (phone && !host) status = $('online-check').hidden ? `Waiting for ${room.seats[0].name}` : 'Rematch?';
+    } else if (canAct()) status = covered ? `Covering ${activeName}` : 'Your turn';
+    else if (away) status = `${activeName} is away`;
+    else if (covered) status = `${room.seats[controller].name} covering` + (phone ? '' : ` ${activeName}`);
     if ($('online-bar-status').textContent !== status) $('online-bar-status').textContent = status;
     const shotAge = room.shotStartedAt ? Date.now() - (typeof room.shotStartedAt === 'number' ? room.shotStartedAt : Date.parse(room.shotStartedAt)) : 0;
     for (const button of [$('online-recover'), $('online-room-recover')]) {
@@ -209,8 +234,8 @@
     // Avoid consuming the group's quota indefinitely on an idle scorecard.
     // A tab returning to the foreground or a rematch request wakes the loop.
     if (delay > 0 && connected && finishedAt && Date.now() - finishedAt > 300000 && !actionQueue.length) {
-      $('online-bar-status').textContent = 'Round complete';
       $('online-check').hidden = credentials.seat === 0;
+      render();
       return;
     }
     timer = setTimeout(tick, delay);
@@ -295,6 +320,7 @@
   }
 
   async function acceptRoom(next, selfAction = false) {
+    const rematch = room?.status === 'finished' && next.status === 'playing';
     room = next;
     finishedAt = room.status === 'finished' ? finishedAt || Date.now() : 0;
     $('online-check').hidden = true;
@@ -305,6 +331,11 @@
     if (room.status === 'lobby' || !room.snapshot) { warmCourse(); return; }
     await ensureEngine();
     if (stopped) return;
+    if (rematch) {
+      $('online-map').close();
+      $('online-dialog').close();
+      $('canvas').focus({ preventScroll: true });
+    }
     const control = { revision: room.revision, canAct: canAct(), coverSeat: room.coverSeat ?? -1 };
     if (room.revision > appliedRevision && !selfAction) {
       command({ type: 'apply', ...control, seat: credentials.seat, snapshot: room.snapshot });
@@ -394,6 +425,7 @@
   } catch { /* Godot can still unlock this session when storage is disabled. */ }
 
   window.BreakfastOnline = Object.freeze({
+    refreshLayout: render,
     get bengalUnlocked() { return bengalUnlocked; },
     unlockBengal() {
       showBengal();
@@ -472,6 +504,7 @@
   function openDialog() {
     if (!$('online-dialog').open) $('online-dialog').showModal();
     render();
+    if (room) $('online-dialog').scrollTop = 0;
     if (!room && joining) $('online-name').focus({ preventScroll: true });
   }
 
@@ -551,7 +584,8 @@
     const id = Number($('online-golfer').value);
     const profile = golferProfiles[id];
     const panel = $('online-golfer-stats');
-    const expanded = panel.querySelector('details')?.open ?? !matchMedia('(max-width: 839px), (max-height: 640px)').matches;
+    const expanded = panel.querySelector('details')?.open ??
+      (query.get('preview') !== 'phone' && !matchMedia('(max-width: 839px), (max-height: 640px)').matches);
     panel.replaceChildren();
     if (!profile) return;
     const heading = document.createElement('strong');
@@ -614,7 +648,10 @@
   $('online-golfer').addEventListener('change', pickGolfer);
   $('online-start').addEventListener('click', () => startRound());
   $('online-rematch').addEventListener('click', () => startRound(true));
-  $('online-check').addEventListener('click', () => { finishedAt = 0; schedule(0); $('online-dialog').close(); });
+  $('online-check').addEventListener('click', () => {
+    finishedAt = 0; schedule(0);
+    $('canvas').focus({ preventScroll: true });
+  });
   $('online-copy').addEventListener('click', copyInvite);
   $('online-room-details').addEventListener('click', openDialog);
   $('online-return').addEventListener('click', () => $('online-dialog').close());
@@ -629,12 +666,26 @@
       $('canvas').focus({ preventScroll: true });
     });
   }
+  react.addEventListener('click', () => showReactions(!reactionsOpen));
+  function dismissReactions(event) {
+    if (reactionsOpen && !event.target.closest('#online-react, #online-reactions')) showReactions(false);
+  }
+  document.addEventListener('pointerdown', dismissReactions);
+  document.addEventListener('focusin', dismissReactions);
+  document.addEventListener('keydown', event => {
+    if (reactionsOpen && event.key === 'Escape') {
+      event.preventDefault();
+      showReactions(false);
+      react.focus({ preventScroll: true });
+    }
+  });
   for (const button of cheerButtons) {
     button.addEventListener('pointerdown', event => event.preventDefault());
     button.addEventListener('click', () => {
       if (!connected || room?.status !== 'playing' || performance.now() - lastReaction < 1100) return;
       reaction = Number(button.dataset.reaction);
       lastReaction = performance.now();
+      reactionsOpen = false;
       render(); schedule(0); setTimeout(render, 1100);
       $('online-dialog').close();
       $('canvas').focus({ preventScroll: true });

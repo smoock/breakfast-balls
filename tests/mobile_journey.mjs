@@ -114,17 +114,28 @@ try {
   await target('play');
   console.log('PASS select all eight golfers from the phone clubhouse');
   // All home actions stay visible after rotation, even on a short screen.
-  for (const [width, height] of [[320,568], [568,320], [667,375]]) {
+  for (const [width, height] of [[320,568], [450,320], [459,375], [568,320], [667,375]]) {
     await rotate(width, height);
     await page.waitForFunction(w => window.__breakfastBallsState.hud_size[0] === w, width);
     for (const action of ['courses','setup','golfers','play','tour','practice','help','leaderboard','settings','feedback','donate']) {
       const button = await target(action);
       assert(Math.min(button.width,button.height) >= 44, action + ' has a 44px hit area');
     }
-    await tap('setup');
-    await target('players:1');
-    for (const action of ['golfers','players:4','mode:2','holes:9','trio:1','home','play']) {
-      assert((await target(action)).height >= 44, action + ' fits the setup sheet at ' + width);
+    if (width > height && width < 460) {
+      // These two rows used to sit above the canvas on narrow landscapes.
+      await tap('courses');
+      await tap('closecourses');
+      await tap('setup');
+      await tap('players:2');
+      await expectField('player_count', 2);
+      await tap('players:1');
+      await expectField('player_count', 1);
+    } else {
+      await tap('setup');
+      await target('players:1');
+      for (const action of ['golfers','players:4','mode:2','holes:9','trio:1','home','play']) {
+        assert((await target(action)).height >= 44, action + ' fits the setup sheet at ' + width);
+      }
     }
     await tap('home');
     await target('practice');
@@ -133,7 +144,7 @@ try {
   await tap('golfer:2');
   await expectField('golfer', 2);
   await tap('home');
-  console.log('PASS small phones show home and setup actions without scrolling, direct golfer editing returns home');
+  console.log('PASS home actions fit small phones, narrow landscape supports multiplayer setup and direct golfer editing returns home');
   await tap('leaderboard');
   await expectField('state', 'leaderboard');
   await tap('closeleaderboard');

@@ -96,6 +96,8 @@ func draw_hud() -> void:
 		_draw_more()
 		return
 	sheet = ""
+	if game.online.active:
+		hud.draw_pin_target()
 	_draw_header()
 	match game.state:
 		"aim":
@@ -104,11 +106,17 @@ func draw_hud() -> void:
 			else:
 				_status("Syncing…" if game.online.pending else "Watching %s · %s" % [game.players[game.player_index].tag, Data.CLUBS[game.club][1]])
 				# Reuse the compact group board only when it leaves the fairway clear.
+				var top := hud.size.y - 52
 				var height: float = 43 + game.players.size()*31
 				if hud.size.y > height+300 and hud.size.x >= 303:
-					hud.draw_set_transform(Vector2((hud.size.x-287)/2-24,hud.size.y-height-62),0,Vector2.ONE)
+					top = hud.size.y-height-62
+					hud.draw_set_transform(Vector2((hud.size.x-287)/2-24,top),0,Vector2.ONE)
 					hud._live_scores(true)
 					hud.draw_set_transform(Vector2.ZERO)
+				if hud.size.x < 560 and top >= 270:
+					if _recap(Rect2(8,top-32,hud.size.x-16,26)): top -= 32
+				if game.online.view == 2 and top > 125:
+					hud._other_balls(Rect2(), Rect2(8,112,hud.size.x-16,top-120))
 		"flight":
 			_draw_ball()
 			var message: String = game.shot_progress_text()
@@ -188,11 +196,26 @@ func _draw_header() -> void:
 		hud.plate(goal, PANEL, 13, BRASS, 1)
 		hud.center(goal, "%02d   ·   %s" % [game.tour.index + 1, game.tour.stop.brief], 12, FOIL, hud.bold)
 		return
-	if game.online.active and game.can_control_turn() and (game.online.turn_cue > 0 or game.online.seat != game.player_index):
-		var cue := Rect2(96,84,150,25)
-		hud.panel(cue,FOIL,12)
-		hud.center(cue,"Your turn" if game.online.seat == game.player_index else "Covering "+player.tag,13,INK,hud.bold)
-		return
+	if game.online.active:
+		# Landscape leaves a gap between the hole card and map, above the fairway.
+		if width >= 560 and not game.keyboard_charge:
+			var gap := Rect2(info.end.x+6,margin,info_end-info.end.x-6,46)
+			_recap(gap)
+		var hint: String = game.multiplayer_hint()
+		if game.can_control_turn() and (game.online.turn_cue > 0 or (game.online.seat != game.player_index and hint.is_empty())):
+			var cue := Rect2(96,84,150,25)
+			hud.panel(cue,FOIL,12)
+			hud.center(cue,"Your turn" if game.online.seat == game.player_index else "Covering "+player.tag,13,INK,hud.bold)
+			return
+		if not hint.is_empty() and game.breakfast_flash <= 0.0:
+			var room := minf(width-106,280)
+			var pixels := 12 if hud.bold.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x <= room-20 else 11
+			var span: float = hud.bold.get_string_size(hint,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x+20
+			if span <= room:
+				var prompt := Rect2(98,84,span,25)
+				hud.plate(prompt,PANEL,13,BRASS,1)
+				hud.center(prompt,hint,pixels,FOIL,hud.bold)
+				return
 	var callout: String = game.pressure_reason()
 	if game.breakfast_flash>0.0: callout="FRESH BALL"
 	elif callout=="" and game.mode==2: callout="FINISH ON GREEN"
@@ -201,6 +224,26 @@ func _draw_header() -> void:
 		var badge := Rect2(98,84,145,25)
 		hud.plate(badge,PANEL,13,BRASS,1)
 		hud.center(badge,callout,11,FOIL,hud.bold)
+
+func _recap(slot: Rect2) -> bool:
+	var recap: String = game.online.recap
+	if recap.is_empty(): return false
+	var stacked := slot.size.y >= 44
+	var label := "Last shot"
+	var inset := 0 if stacked else 68
+	var pixels := 12
+	while pixels >= 11:
+		var span: float = hud.font.get_string_size(recap,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x + inset + 24
+		if span <= slot.size.x:
+			var card := Rect2(slot.get_center().x-span*0.5,slot.position.y,span,slot.size.y)
+			hud.plate(card,PANEL,13,RULE,1)
+			var title := Rect2(card.position,Vector2(span,21)) if stacked else Rect2(card.position+Vector2(6,0),Vector2(inset,card.size.y))
+			hud.center(title,label,11,FOIL,hud.bold)
+			var body := Rect2(card.position+Vector2(0,19),Vector2(span,22)) if stacked else Rect2(card.position+Vector2(inset,0),Vector2(span-inset,card.size.y))
+			hud.center(body,recap,pixels,PAPER,hud.font)
+			return true
+		pixels -= 1
+	return false
 
 func _club_badge(at: Vector2) -> void:
 	# The head silhouette matches the club in hand.
@@ -284,7 +327,11 @@ func _draw_controls() -> void:
 		hud.plate(bar,PANEL,16,BRASS if game.planned_power > 0 else RULE,2)
 		hud.power_ruler(bar)
 		_button(Rect2(bar.end.x+5,bar.position.y,57,46),"Free","free",game.planned_power==0.0,13)
-		if compact and hud.size.y>=570:
+		# The previous shot can use the idle hint strip. Power instructions take priority.
+		var show_recap := false
+		if game.online.active and compact and hud.size.y >= 500 and game.planned_power == 0.0:
+			show_recap = _recap(Rect2(8,bar.position.y-31,bar_width,26))
+		if compact and hud.size.y>=570 and not show_recap:
 			var message := "Swipe to aim  ·  Tap the bar to set power"
 			if game.planned_power>0.0: message="Power pauses at %d%%  ·  Release on center" % roundi(game.planned_power*100)
 			var hint_width := minf(bar_width,hud.font.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x+26)
@@ -385,10 +432,13 @@ func _draw_bag() -> void:
 		var style := Rect2(spin.end.x+6,spin.position.y,spin.size.x,spin.size.y)
 		_button(style, "Shot: " + Data.SHOT_STYLES[game.style_index()].name, "shotstyle:%d" % ((game.style_index()+1)%3))
 
+func _next_view() -> String:
+	return hud.VIEWS[(game.online.view+1)%hud.VIEWS.size()]
+
 func _draw_more() -> void:
 	var actions := []
 	if game.online.active and not game.online.owns_turn() and game.state in ["aim","flight"]:
-		actions.append([hud.VIEWS[(game.online.view+1)%hud.VIEWS.size()]+" view","overview"])
+		actions.append([_next_view()+" view","overview"])
 	elif game.state == "aim":
 		actions.append(["Tee view" if game.overview else "Flyover","overview"])
 		if game.practice_active:
@@ -437,8 +487,24 @@ func _draw_ball() -> void:
 func _status(message: String) -> void:
 	var width := minf(360,hud.size.x-16)
 	var rect := Rect2((hud.size.x-width)/2,hud.size.y-52,width,44)
-	hud.plate(rect,PANEL,22,BRASS,2)
-	hud.center(rect,message,16,PAPER,hud.bold)
+	if not game.online.active or game.online.owns_turn() or game.online.pending:
+		hud.plate(rect,PANEL,22,BRASS,2)
+		hud.center(rect,message,16,PAPER,hud.bold)
+		return
+	# Keep the entire pill tappable even while the shot distance is changing.
+	targets["overview"] = rect
+	hud.plate(rect,BUTTON if pressed_action == "overview" else PANEL,22,BRASS,2)
+	var chip := Rect2(rect.end.x-115,rect.position.y+5,110,34)
+	var text_area := Rect2(rect.position+Vector2(6,0),Vector2(width-125,44))
+	var pixels := 14 if hud.bold.get_string_size(message,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x < text_area.size.x else 12
+	hud.center(text_area,message,pixels,PAPER,hud.bold)
+	hud.panel(chip,FOIL,17)
+	var camera := chip.position+Vector2(18,17)
+	hud.panel(Rect2(camera-Vector2(9,5),Vector2(12,10)),INK,2)
+	hud.draw_colored_polygon(PackedVector2Array([camera+Vector2(2,0),camera+Vector2(9,-5),camera+Vector2(9,5)]),INK)
+	hud.center(Rect2(chip.position+Vector2(29,0),Vector2(61,34)),_next_view(),13,INK,hud.bold)
+	var arrow := chip.position+Vector2(98,17)
+	hud.draw_polyline(PackedVector2Array([arrow-Vector2(4,5),arrow,arrow+Vector2(-4,5)]),INK,2,true)
 
 func _draw_result() -> void:
 	var width := minf(450,hud.size.x-16)

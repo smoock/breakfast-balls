@@ -302,6 +302,7 @@ static func _dashes(segments: PackedVector2Array) -> PackedVector2Array:
 
 func _draw_live(hud: Control, game: Node, plot: Rect2) -> void:
 	var pin := project(game.course.pin,plot)
+	hud.draw_pin_target(plot)
 	var ball := project(game.ball_pos,plot)
 	var edges := plot.grow(-7)
 	# Clip a flight path as independent segments; an out-of-view loop must not draw a chord.
