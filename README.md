@@ -147,7 +147,11 @@ Players tee off in order, then the farthest unfinished ball plays next. Stroke P
 
 Water costs one stroke. The ball drops on the approach bank when space permits and otherwise returns to its previous safe lie. The stone bridge deck is playable. Out-of-bounds costs one stroke and a replay from the previous lie. Each hole caps at par + 5.
 
-The shared terrain model controls ball bounce, roll, green slope, rough, bunkers, water and bounds. Wind affects airborne balls, trees can deflect shots, and spin changes flight and landing behavior. For a putt to drop, the whole ball must fit inside the rim. Firmer putts need to cross closer to the centre. A ball travelling at 2.5 m/s or faster at the hole rolls through. Distances vary with elevation, lie, wind and roll; the displayed bag distances are carry baselines. Physics is simplified for accessible play, not a professional golf simulator.
+The shared terrain model controls ball bounce, roll, green slope, rough, bunkers, water and bounds. Wind affects airborne balls, trees can deflect shots, and spin changes flight and landing behavior. Distances vary with elevation, lie, wind and roll. The displayed bag distances are carry baselines.
+
+Putts and approaches play to the same recessed cup. A soft putt can catch the edge and curl in. More pace on the same line can send it around the lip and back onto the green. Even a straight putt can dip, hit the far edge and hop out. An approach can fly over the opening, land directly in it or roll in after landing. The flagstick lifts out of view for the finish. The game keeps the ball and cup enlarged for readability and slows very fast crossings so you can see the contact.
+
+Run `godot --headless --script res://tests/putting_precision_tests.gd` to check the ball path, scoring and replays. With a display, run `godot --fixed-fps 60 --resolution 1280x800 --script res://tests/cup_visual_qa.gd -- --output="$PWD/test-results/cup"` to capture centre putts, both rim outcomes and a chip from the practice fairway. Append `--sequence` to save the finishes at 30 frames per second.
 
 ## Distance source
 

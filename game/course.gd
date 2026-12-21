@@ -5,6 +5,7 @@ const BALL_GROUND_CLEARANCE := 0.22
 const PEG_HEIGHT := 0.043
 const TEE_CLEARANCE := BALL_GROUND_CLEARANCE + PEG_HEIGHT
 const CUP_RADIUS := 0.24
+const CUP_DEPTH := 0.36
 const CourseMap = preload("res://game/course_map.gd")
 var mapped: CourseMap
 var course_id := "magnolia"
@@ -179,10 +180,6 @@ func build(index: int, tees: int=0, selected: int=0, alternate_pin: bool=false) 
 		var marker := mesh_node(marker_mesh, null, ground_point(tee.x + side * 5.0, tee.z))
 		marker.rotation.y = -side * 0.22
 	_build_flag()
-	# A shallow dark inset at turf level keeps a near miss visible at the rim.
-	var cup := cylinder(ground_point(pin.x,pin.z,-0.01),CUP_RADIUS,0.05,Color("153e2e"))
-	cup.name = "Cup"
-	cup.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Dense-looking groves, batched into MultiMeshes for modest draw-call cost.
 	if course_id != "st_andrews":
 		_build_trees()
@@ -235,10 +232,16 @@ func _build_ground() -> void:
 			var dz: float=(heights[front*(nx+1)+xi]-heights[back*(nx+1)+xi])/((back-front)*step)
 			st.set_normal(Vector3(-dx,1,-dz).normalized())
 			st.add_vertex(Vector3(-175.0+xi*step,heights[at],65.0-zi*step))
+	# Replace the four cells around the nearest grid point with turf meeting
+	# the circular opening. Even a pin on a cell corner has room on all sides.
+	var spacing := Vector2(step,-step)
+	var center := Vector2i(((mapped.cup-CourseMap.ORIGIN)/spacing).round())
 	for zi in range(nz):
 		for xi in range(nx):
+			if (zi==center.y or zi==center.y-1) and (xi==center.x or xi==center.x-1): continue
 			var a: int=zi*(nx+1)+xi
 			for index in [a,a+nx+1,a+1,a+1,a+nx+1,a+nx+2]: st.add_index(index)
+	_build_cup(st,center,spacing,nx+1,heights.size())
 	var mat:=ShaderMaterial.new()
 	mat.shader=preload("res://game/course_surface.gdshader")
 	mat.set_shader_parameter("turf_grain", preload("res://game/assets/landscape/turf-grain.jpg"))
@@ -252,6 +255,65 @@ func _build_ground() -> void:
 	terrain_mesh.name="ContinuousPlayingSurface"
 	# The sun clears these shallow slopes. Tree, player and flag shadows still land here.
 	terrain_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func _build_cup(ground: SurfaceTool, center: Vector2i, spacing: Vector2, stride: int, first: int) -> void:
+	# Join each edge of the patch to an arc. Share the outer grid indices and
+	# the exact lip positions so there are no seams, even on a sloped green.
+	const SEGMENTS := 12
+	var border := [Vector2i(-1,-1),Vector2i(0,-1),Vector2i(1,-1),Vector2i(1,0),
+		Vector2i(1,1),Vector2i(0,1),Vector2i(-1,1),Vector2i(-1,0)]
+	var lip := PackedVector3Array()
+	var origin := ground_point(pin.x,pin.z)
+	var grade := mapped.cup_grade
+	ground.set_normal(Vector3(-grade.x,1,-grade.y).normalized())
+	for edge in border.size():
+		var a: Vector2i = center+border[edge]
+		var b: Vector2i = center+border[(edge+1)%border.size()]
+		var from := (CourseMap.ORIGIN+Vector2(a)*spacing-mapped.cup).normalized()
+		var to := (CourseMap.ORIGIN+Vector2(b)*spacing-mapped.cup).normalized()
+		var ia := a.y*stride+a.x
+		var ib := b.y*stride+b.x
+		for i in SEGMENTS:
+			var p := from.slerp(to,float(i)/SEGMENTS)*CUP_RADIUS
+			var v := Vector3(p.x,grade.dot(p),p.y)
+			var j := lip.size()
+			lip.append(v)
+			ground.add_vertex(origin+v)
+			if i == SEGMENTS/2:
+				for index in [ia,first+j,ib]: ground.add_index(index)
+			ground.add_index(ia if i < SEGMENTS/2 else ib)
+			ground.add_index(first+j)
+			ground.add_index(first+(j+1)%(border.size()*SEGMENTS))
+
+	# The cut sod, soil and recessed liner darken with depth. Keep the
+	# opening uncapped so the near wall of turf occludes a falling ball.
+	var wall := SurfaceTool.new()
+	wall.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var depths := [0.0,0.014,0.018,0.066,0.070,0.084,0.16,CUP_DEPTH]
+	var colors := ["60733f","344323","795339","453128","e3e1cf","a2ada8","414f4d","101a1a"]
+	var count := lip.size()
+	for row in depths.size():
+		wall.set_color(Color(colors[row]))
+		for i in count:
+			var v := lip[i]
+			wall.set_normal(Vector3(-v.x,0,-v.z).normalized())
+			wall.add_vertex(v-Vector3.UP*depths[row])
+			var a := row*count+i
+			var b := row*count+(i+1)%count
+			if row+1 < depths.size():
+				for index in [a,a+count,b,b,a+count,b+count]: wall.add_index(index)
+			else:
+				for index in [count*depths.size(),b,a]: wall.add_index(index)
+	wall.set_normal(Vector3.UP)
+	wall.set_color(Color("070e0d"))
+	wall.add_vertex(Vector3.DOWN*CUP_DEPTH)
+	var liner := StandardMaterial3D.new()
+	liner.vertex_color_use_as_albedo = true
+	liner.vertex_color_is_srgb = true
+	liner.roughness = 1.0
+	var cup := mesh_node(wall.commit(),liner,origin)
+	cup.name = "Cup"
+	cup.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _shade_woodland_floor() -> void:
 	# Paint overlapping drip lines from the same trunks used by the ball simulation.
@@ -282,7 +344,6 @@ func _build_flag() -> void:
 		other_flag.name = "OtherFlag"
 
 func _flag_at(base: Vector3, number: int) -> MeshInstance3D:
-	cylinder(base + Vector3(0,2.15,0),0.047,4.5,Color("ffd72c") if course_id=="magnolia" else Color("f7eed6"))
 	var panel := PlaneMesh.new()
 	panel.orientation = PlaneMesh.FACE_Z
 	panel.size = Vector2(1.55, 0.91)
@@ -297,7 +358,12 @@ func _flag_at(base: Vector3, number: int) -> MeshInstance3D:
 		cloth.set_shader_parameter("flag_color",Color("fffbed") if number < 9 else Color("ec3721"))
 	var flag := mesh_node(panel, cloth, base + Vector3.UP * 4.38)
 	flag.extra_cull_margin = 0.55
+	var pole_color := Color("ffd72c") if course_id=="magnolia" else Color("f7eed6")
+	cylinder(Vector3.DOWN*(2.23+CUP_DEPTH*0.5),0.047,4.5+CUP_DEPTH,pole_color,-1.0,flag)
 	return flag
+
+func set_flag_visible(show_pin: bool) -> void:
+	if is_instance_valid(pin_flag): pin_flag.visible = show_pin
 
 func set_flag_wind(value: Vector2) -> void:
 	if is_instance_valid(pin_flag):

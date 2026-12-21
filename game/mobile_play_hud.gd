@@ -111,7 +111,7 @@ func draw_hud() -> void:
 					hud.draw_set_transform(Vector2.ZERO)
 		"flight":
 			_draw_ball()
-			var message: String = "%s  ·  %s" % ["In flight" if game.in_air else "Rolling", game.shot_distance_text(game.shot_distance)]
+			var message: String = game.shot_progress_text()
 			if game.online.active:
 				_status(message)
 			else:
@@ -409,7 +409,7 @@ func _draw_more() -> void:
 		_button(cell,actions[i][0],actions[i][1],selected,14)
 
 func _draw_ball() -> void:
-	if game.impact_pending: return
+	if game.impact_pending or game.cup_closeup(): return
 	var bounds := Rect2(15,96,hud.size.x-30,hud.size.y-160)
 	var raw: Vector2 = game.camera.unproject_position(game.ball.global_position)
 	var behind: bool = game.camera.is_position_behind(game.ball.global_position)

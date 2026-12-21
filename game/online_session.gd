@@ -268,6 +268,8 @@ static func valid_snapshot(data: Dictionary) -> bool:
 
 func apply_snapshot(data: Dictionary) -> void:
 	if not valid_snapshot(data): return
+	game.cup_motion=null
+	game.lip_bounce=false
 	applying=true
 	var course_index:=_course_index(data)
 	var rebuild: bool=(game.course_index!=course_index or game.hole_index!=int(data.hole_index)

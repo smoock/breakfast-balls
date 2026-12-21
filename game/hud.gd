@@ -423,7 +423,7 @@ func _replay_overlay() -> void:
 	center(Rect2(408,101,464,22),"BREAKFAST BALLS REPLAY",11,GOLD,bold)
 	center(Rect2(408,126,464,29),game.replay_title,18,CREAM,bold)
 	var count: int=game.replay_path.size()
-	if count>1:
+	if count>1 and not game.cup_closeup():
 		var at: int=clampi(int((game.replay_time/game.replay_duration)*(count-1)),0,count-1)
 		for n in range(1,7):
 			var index: int=at-n*maxi(1,count/90)
@@ -551,7 +551,7 @@ func _game_hud() -> void:
 	if game.state=="flight" and game.swing_elapsed>1.65:
 		panel(Rect2(423,116,418,72),INK,12)
 		center(Rect2(423,120,418,29),game.last_shot,16,GOLD,bold)
-		center(Rect2(423,151,418,27),"%s  ·  %s"%[game.shot_distance_text(game.shot_distance),"IN FLIGHT" if game.in_air else "ROLLING"],14,CREAM)
+		center(Rect2(423,151,418,27),game.shot_progress_text().to_upper(),14,CREAM)
 
 func _turn_banner() -> void:
 	var cue: bool=game.online.turn_cue>0
@@ -739,7 +739,7 @@ func _map_point(p: Vector3,r: Rect2) -> Vector2:
 	return yardage_book.project(p,r)
 
 func _ball_tracker() -> void:
-	if game.impact_pending:
+	if game.impact_pending or game.cup_closeup():
 		return
 	var raw: Vector2=game.camera.unproject_position(game.ball.global_position)
 	if game.camera.is_position_behind(game.ball.global_position): raw=Vector2(640,130)

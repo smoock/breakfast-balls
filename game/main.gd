@@ -6,6 +6,7 @@ signal input_style_changed(style: int)
 const Data = preload("res://game/data.gd")
 const ShotGuide = preload("res://game/shot_guide.gd")
 const Course = preload("res://game/course.gd")
+const CupMotion = preload("res://game/cup_motion.gd")
 const Hud = preload("res://game/hud.gd")
 const Splash = preload("res://game/splash.gd")
 const Character=preload("res://game/character.gd")
@@ -18,11 +19,11 @@ const YARD: float = 0.9144
 const ADDRESS_GRIP:=Vector3(0,1.00,-0.42)
 const HAND_SPACING := 0.036
 const ADDRESS_SHAFT:=Vector3(0.10,-0.90,-0.66)
-const BALL_RADIUS := 0.075
+const BALL_RADIUS := CupMotion.BALL_RADIUS
 const BALL_COLOR := Color("f5f4ed")
 const BALL_GROUND_CLEARANCE := Course.BALL_GROUND_CLEARANCE
-const PUTT_CAPTURE_RADIUS := Course.CUP_RADIUS - BALL_RADIUS
-const PUTT_MAX_ENTRY_SPEED := 2.5 # metres per second at the cup
+var cup_motion: CupMotion
+var lip_bounce := false
 var course: Node3D
 var camera: Camera3D
 var sun: DirectionalLight3D
@@ -307,6 +308,12 @@ func set_shot_style(value: int) -> void:
 
 func shot_distance_text(yards: float) -> String:
 	return "%.1f ft"%(yards*3.0) if club==13 else "%.1f yd"%yards
+
+func shot_progress_text() -> String:
+	var motion := "In flight" if in_air else "Rolling"
+	if cup_motion != null and cup_motion.center.y < 0.0: motion = "Dropping"
+	var distance := shot_roll if club==13 else shot_distance
+	return "%s  ·  %s" % [shot_distance_text(distance), motion]
 
 func range_text() -> String:
 	return "Full stroke: %s"%shot_distance_text(club_range()) if club==13 else "%s carry: %d yd"%[Data.SHOT_STYLES[style_index()].name,roundi(club_range()*lie_factor())]
@@ -837,14 +844,20 @@ func _extent_from_launch() -> float:
 
 func _sync_ball_visual(simulation_step:=false) -> void:
 	ball.position=ball_visual_position(ball_pos,simulation_step)
+	# The terrain doesn't cast shadows. Shade the cover as the lip cuts off
+	# the light, including interpolated replay samples and online seat colours.
+	var depth := 0.0
+	if _cup_offset(ball_pos).length_squared() < Course.CUP_RADIUS * Course.CUP_RADIUS:
+		depth=course.height_at(ball_pos.x,ball_pos.z)+BALL_RADIUS-ball.position.y
+	var color: Color=Data.SEAT_COLORS[player_index] if online.active else BALL_COLOR
+	ball.material_override.albedo_color=color.darkened(0.72*smoothstep(0.0,Course.CUP_DEPTH*0.8,depth))
 
 func ball_visual_position(lie: Vector3, simulation_step:=false) -> Vector3:
 	# The simulation stores rolling centres at a fixed clearance. Rest the
 	# rendered cover on the same ground while keeping scores and snapshots stable.
 	var center:=lie+Vector3.UP*(BALL_RADIUS-BALL_GROUND_CLEARANCE)
-	if not simulation_step:
-		# Replays interpolate between samples; restored and authored lies can be
-		# below the regular rolling clearance. A normal physics step already clamps it.
+	if not simulation_step and _cup_offset(lie).length_squared() >= Course.CUP_RADIUS * Course.CUP_RADIUS:
+		# Clamp interpolated and restored lies to grass, leaving the opening clear.
 		center.y=maxf(center.y,course.height_at(center.x,center.z)+BALL_RADIUS)
 	return center
 
@@ -908,6 +921,8 @@ func _prepare_turn() -> void:
 	# Resolve recommendations from this turn's golfer even when entering from
 	# the menu with a different player slot selected.
 	state="aim"
+	cup_motion=null
+	lip_bounce=false
 	ball_pos=players[player_index].pos
 	if online.active: sync_group_balls()
 	last_safe=ball_pos
@@ -971,7 +986,8 @@ func sync_group_balls() -> void:
 		if parked_balls[i].visible: parked_balls[i].position=ball_visual_position(players[i].pos)
 
 func distance_to_pin() -> float:
-	return Vector2(ball_pos.x-course.pin.x,ball_pos.z-course.pin.z).length()/YARD
+	if cup_motion != null and cup_motion.center.y < 0.0: return 0.0
+	return _cup_offset(ball_pos).length()/YARD
 
 func _recommended_club() -> int:
 	var dist: float=distance_to_pin()
@@ -1149,58 +1165,113 @@ func _step_flight(delta: float) -> void:
 	for sub in range(ShotGuide.SUBSTEPS):
 		if state!="flight": break
 		shot_time+=dt
-		var old:=ball_pos
-		if in_air:
-			var horizontal:=Vector3(velocity.x,0,velocity.z).rotated(Vector3.UP,-curve_rate*dt)
-			velocity.x=horizontal.x; velocity.z=horizontal.z
-			velocity+=ShotGuide.flight_acceleration(wind,flight_gravity)*dt
-			ball_pos+=velocity*dt
-			var ground: float=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
-			if not course.walls.is_empty(): _resolve_walls(old)
-			_resolve_trees(old)
-			_track_shot_segment(old)
-			if ball_pos.y<=ground:
-				shot_landed=true
-				ball_pos.y=ground
-				var lie: String=course.lie_at(ball_pos)
-				if lie in ["WATER","OUT OF BOUNDS"]: _penalty(lie); break
-				if sound_enabled: audio.land(lie,absf(velocity.y))
-				if not bounced and club<9 and lie!="BUNKER" and absf(velocity.y)>5:
-					velocity.y=absf(velocity.y)*0.16
-					velocity.x*=0.32; velocity.z*=0.32; bounced=true
-				else:
-					velocity.y=0
-					var retention: float=0.4 if bounced else Data.SHOT_STYLES[style_index()].landing
-					velocity.x*=retention; velocity.z*=retention
-					if club>=9: velocity*=0.5 if spin==1 else 1.0
-					in_air=false
+		if cup_motion != null:
+			_step_cup(ball_pos,dt)
+		elif in_air:
+			_step_air(dt)
 		else:
-			var lie: String=course.lie_at(ball_pos)
-			if lie in ["WATER","OUT OF BOUNDS"]: _penalty(lie); break
-			velocity=ShotGuide.roll_velocity(course,ball_pos,velocity,roll_resistance(lie),dt)
-			ball_pos+=velocity*dt
-			ball_pos.y=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
-			if not course.walls.is_empty(): _resolve_walls(old)
-			_resolve_trees(old)
-			_track_shot_segment(old)
-			if _roll_drops(old): _sink(); break
-			if velocity.length()<ShotGuide.STOP_SPEED: _finish_shot(); break
-		shot_distance=Vector2(ball_pos.x-shot_origin.x,ball_pos.z-shot_origin.z).length()/YARD
-		if shot_time>30: _finish_shot(); break
+			_step_roll(dt)
+		if state=="flight" and shot_time>30: _finish_shot()
 	_sync_ball_visual(state=="flight")
 
-func _roll_drops(old: Vector3) -> bool:
-	# Sweep each step so the ball cannot skip over the cup between samples.
-	var cup := Vector2(course.pin.x,course.pin.z)
-	var closest := Geometry2D.get_closest_point_to_segment(cup,Vector2(old.x,old.z),Vector2(ball_pos.x,ball_pos.z))
-	var offset_sq := closest.distance_squared_to(cup)
-	if club != 13:
-		# Preserve the existing rollout rules for chips and other airborne shots.
-		return offset_sq < 0.65*0.65 and velocity.length_squared() < 5.0*5.0
-	# A dying putt must fit inside the lip. A firmer roll needs more of
-	# the cup's width to fall, so it has to cross closer to the centre.
-	var pace_sq := velocity.length_squared() / (PUTT_MAX_ENTRY_SPEED * PUTT_MAX_ENTRY_SPEED)
-	return offset_sq < PUTT_CAPTURE_RADIUS * PUTT_CAPTURE_RADIUS * (1.0 - pace_sq)
+func _step_air(dt: float) -> void:
+	var old := ball_pos
+	var horizontal := Vector3(velocity.x,0,velocity.z).rotated(Vector3.UP,-curve_rate*dt)
+	velocity.x=horizontal.x; velocity.z=horizontal.z
+	velocity+=ShotGuide.flight_acceleration(Vector2.ZERO if lip_bounce else wind,flight_gravity)*dt
+	ball_pos+=velocity*dt
+	if not course.walls.is_empty(): _resolve_walls(old)
+	_resolve_trees(old)
+	var ground: float=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
+	if ball_pos.y>ground:
+		_track_shot_segment(old)
+		return
+
+	# Resolve touchdown on the sloped plane before applying turf bounce.
+	# A fast approach can travel a cup radius in a single substep.
+	if _near_cup_segment(old):
+		var start_height: float=old.y-course.height_at(old.x,old.z)-BALL_GROUND_CLEARANCE
+		var descent := start_height + (ground-ball_pos.y)
+		var crossing := clampf(start_height/maxf(0.000001,descent),0,1)
+		ball_pos=old.lerp(ball_pos,crossing)
+		ground=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
+		var entry := _cup_offset(ball_pos)
+		if entry.length_squared()<Course.CUP_RADIUS*Course.CUP_RADIUS:
+			_track_shot_segment(old)
+			shot_landed=true
+			velocity.y=-descent/dt
+			cup_motion=CupMotion.new(entry,velocity)
+			_step_cup(ball_pos,dt*(1.0-crossing))
+			return
+
+	_track_shot_segment(old)
+	shot_landed=true
+	ball_pos.y=ground
+	var lie: String=course.lie_at(ball_pos)
+	if lie in ["WATER","OUT OF BOUNDS"]: _penalty(lie); return
+	if sound_enabled: audio.land(lie,absf(velocity.y))
+	if lip_bounce:
+		# The lip already absorbed the impact. Let the hop run out
+		# without applying the original club's landing loss again.
+		velocity.y=0.0
+		velocity*=0.85
+		in_air=false
+		lip_bounce=false
+	elif not bounced and club<9 and lie!="BUNKER" and absf(velocity.y)>5:
+		velocity.y=absf(velocity.y)*0.16
+		velocity.x*=0.32; velocity.z*=0.32; bounced=true
+	else:
+		velocity.y=0
+		var retention: float=0.4 if bounced else Data.SHOT_STYLES[style_index()].landing
+		velocity.x*=retention; velocity.z*=retention
+		if club>=9: velocity*=0.5 if spin==1 else 1.0
+		in_air=false
+
+func _step_roll(dt: float) -> void:
+	var old := ball_pos
+	var lie: String=course.lie_at(ball_pos)
+	if lie in ["WATER","OUT OF BOUNDS"]: _penalty(lie); return
+	velocity=ShotGuide.roll_velocity(course,ball_pos,velocity,roll_resistance(lie),dt)
+	ball_pos+=velocity*dt
+	ball_pos.y=course.height_at(ball_pos.x,ball_pos.z)+BALL_GROUND_CLEARANCE
+	if not course.walls.is_empty(): _resolve_walls(old)
+	_resolve_trees(old)
+	if _near_cup_segment(old):
+		var start := _cup_offset(old)
+		var finish := _cup_offset(ball_pos)
+		var fraction := CupMotion.entry_fraction(start,finish)
+		if fraction >= 0.0:
+			cup_motion=CupMotion.new(start.lerp(finish,fraction),velocity)
+			_step_cup(old,dt*(1.0-fraction))
+			return
+	_track_shot_segment(old)
+	if velocity.length()<ShotGuide.STOP_SPEED: _finish_shot()
+
+func _cup_offset(pos: Vector3) -> Vector2:
+	return Vector2(pos.x-course.pin.x,pos.z-course.pin.z)
+
+func _near_cup_segment(old: Vector3) -> bool:
+	return absf(ball_pos.x-course.pin.x)<=Course.CUP_RADIUS+absf(old.x-ball_pos.x) \
+		and absf(ball_pos.z-course.pin.z)<=Course.CUP_RADIUS+absf(old.z-ball_pos.z)
+
+func _step_cup(old: Vector3, dt: float) -> void:
+	var outcome := cup_motion.advance(dt)
+	var center := cup_motion.center
+	ball_pos=course.ground_point(course.pin.x+center.x,course.pin.z+center.z,
+		BALL_GROUND_CLEARANCE+center.y-BALL_RADIUS)
+	velocity=cup_motion.velocity
+	in_air=velocity.y>0 and outcome==CupMotion.Outcome.OUT
+	lip_bounce=in_air
+	if lip_bounce:
+		# Convert the lip-relative rebound back to world vertical speed.
+		var grade: Vector2 = course.mapped.cup_grade if course.mapped != null else Vector2.ZERO
+		velocity.y += grade.dot(Vector2(velocity.x,velocity.z))
+	curve_rate=0.0
+	_track_shot_segment(old)
+	if outcome == CupMotion.Outcome.MOVING: return
+	cup_motion=null
+	if outcome == CupMotion.Outcome.HOLED:
+		_sink()
 
 func _resolve_walls(old: Vector3) -> void:
 	var a:=Vector2(old.x,old.z)
@@ -1296,9 +1367,14 @@ func _penalty(reason: String) -> void:
 
 func _sink() -> void:
 	if sound_enabled: audio.sink(practice_active or players[player_index].strokes<=Data.holes(course_index)[hole_index][1])
+	# Keep the final sample below the rim when playing the shot back.
+	ball_pos=course.ground_point(course.pin.x,course.pin.z,BALL_GROUND_CLEARANCE-Course.CUP_DEPTH)
+	_sync_ball_visual(true)
+	ball.visible=false
+	velocity=Vector3.ZERO
+	in_air=false
 	if practice_active:
-		ball_pos=course.pin; _sync_ball_visual(); ball.visible=false; _finish_shot("IN THE CUP!", shot_measurements()+" · Right in the cup."); return
-	ball_pos=course.pin; _sync_ball_visual(); ball.visible=false; velocity=Vector3.ZERO
+		_finish_shot("IN THE CUP!", shot_measurements()+" · Right in the cup."); return
 	if mode==CLOSEST_TO_PIN:
 		_finish_challenge_shot(true)
 		_begin_replay("BULLSEYE · 100 POINTS")
@@ -1579,7 +1655,7 @@ func _process(delta: float) -> void:
 	_update_camera(delta)
 	# The projected target replaces the stock carry ring for planned shots.
 	marker.visible=state=="aim" and not help_open and club!=13 and planned_power==0.0 and not overview
-	golfer.visible=state in ["aim","flight","result"]
+	golfer.visible=state in ["aim","flight","result"] and not cup_closeup()
 	hud.queue_redraw()
 	if qa_mode:
 		qa_elapsed+=delta
@@ -1594,8 +1670,15 @@ func _process(delta: float) -> void:
 func _draw_trail() -> void:
 	if trail.size()<2: trajectory.mesh=null; return
 	var mesh:=ImmediateMesh.new(); mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
-	for p in trail: mesh.surface_add_vertex(p)
+	for p in trail: mesh.surface_add_vertex(ball_visual_position(p,true))
 	mesh.surface_end(); trajectory.mesh=mesh
+
+func cup_closeup() -> bool:
+	if overview or (online.active and online.view==2): return false
+	if state not in ["flight","replay"]: return false
+	# Clear tracking overlays on contact even if a fast approach gets
+	# there a few frames before the camera finishes moving in.
+	return cup_motion != null or lip_bounce or camera.position.distance_squared_to(course.pin)<25.0
 
 func _update_camera(delta: float, instant: bool=false) -> void:
 	var target: Vector3
@@ -1655,9 +1738,27 @@ func _update_camera(delta: float, instant: bool=false) -> void:
 			var forward := aim_direction()
 			var across := Vector3(-forward.z, 0, forward.x)
 			pos = focus - forward * 8.6 + across * 0.55 + Vector3.UP * 2.72
-	var k: float=1.0 if instant else 1.0-exp(-delta*3.8)
+	# Hold the original heading through the turn and drop. A chase camera
+	# following the instantaneous tangent would spin around with the ball.
+	var close := 0.0
+	var playing := state == "replay" or (state == "flight" and not impact_pending)
+	if playing and not overview and not (online.active and online.view==2):
+		var distance := ball_pos.distance_to(course.pin)
+		close = 1.0-smoothstep(0.65,4.0 if club==13 else 10.0,distance)
+		if state=="flight": close *= smoothstep(0.0,0.36,shot_time)
+		if close > 0:
+			var forward := aim_direction()
+			var side := Vector3(-forward.z,0,forward.x)
+			var focus: Vector3 = course.pin + (ball_pos-course.pin).limit_length(2.0)*0.5*smoothstep(0.4,1.8,distance)
+			focus.y=course.height_at(focus.x,focus.z)
+			target=target.lerp(focus,close)
+			pos=pos.lerp(focus-forward*1.45+side*0.65+Vector3.UP*1.65,close)
+	var k: float=1.0 if instant else 1.0-exp(-delta*lerpf(3.8,12.0,close))
 	camera.position=camera.position.lerp(pos,k)
 	if camera.position.distance_to(target)>0.1: camera.look_at(target,Vector3.UP)
+	# Pull the stick for the final roll and keep the line clear of the trail.
+	course.set_flag_visible(not playing or ball_pos.distance_squared_to(course.pin)>16.0)
+	trajectory.visible=not cup_closeup()
 
 func _input(event: InputEvent) -> void:
 	if hud != null and hud.mobile_layout:
