@@ -156,9 +156,10 @@ func resume_round() -> void:
 	check(game.state == "aim" and game.ball_pos.is_equal_approx(lie) and game.players[0].strokes == 1, "after relaunch only the settled shot counts")
 	var loaded: Dictionary = game.tour.progress.checkpoint
 	check(loaded.id == settled.id and loaded.attempt == settled.attempt and loaded.step == settled.step and game.round_position == 0, "relaunch keeps the same attempt, hole and shot number")
-	shoot(0.59)
+	# Leave a short third stroke to exercise the hole-out checkpoint.
+	shoot(0.55)
 	game.advance_turn()
-	shoot(0.04)
+	shoot(0.08)
 	var next_tee: Dictionary = game.tour.progress.checkpoint
 	check(game.players[0].done and game.state == "result" and next_tee.state.scores == [3], "hole-out banks the completed hole before Continue")
 	game._sink()
