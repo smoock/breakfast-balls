@@ -21,6 +21,8 @@ var display_font: Font = preload("res://game/assets/fonts/Lobster-Regular.ttf")
 var mascot: Texture2D = preload("res://game/assets/mascot.webp")
 var vista: Texture2D = preload("res://game/assets/landscape/clubhouse.webp")
 var clubhouse: RefCounted
+const TourUI = preload("res://game/personal_tour_ui.gd")
+var tour_ui: TourUI
 const CoursePicker = preload("res://game/course_picker.gd")
 var course_picker: CoursePicker
 var buttons: Array=[]
@@ -47,6 +49,7 @@ func _ready() -> void:
 	yardage_book.attach(self)
 	course_picker = CoursePicker.new(self)
 	clubhouse = preload("res://game/clubhouse.gd").new(self)
+	tour_ui = TourUI.new(self)
 	mobile_play = MobilePlay.new(self)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	donate_button=Button.new()
@@ -140,7 +143,14 @@ func _update_mobile_view() -> void:
 	last_window_size = physical
 
 func touch_targets() -> Dictionary:
-	if not mobile_layout: return {}
+	if not mobile_layout:
+		var tour_targets := {}
+		for button_data in buttons:
+			var action: String = button_data[1]
+			if action.begins_with("tour") or (game.tour.active and action in ["menu", "pause", "skip"]):
+				var box: Rect2 = button_data[0]
+				tour_targets[action] = [box.position.x, box.position.y, box.size.x, box.size.y]
+		return tour_targets
 	if mobile_menus.visible: return mobile_menus.visible_targets()
 	var result := {}
 	for action in mobile_play.targets:
@@ -269,6 +279,12 @@ func _draw() -> void:
 		course_picker.paint()
 		return
 	if reading_book and not _can_read_book(): reading_book=false
+	if game.state in ["tour", "tour_result", "tour_recap"]:
+		match game.state:
+			"tour": tour_ui.overview()
+			"tour_result": tour_ui.result()
+			"tour_recap": tour_ui.recap()
+		return
 	if reading_book:
 		draw_rect(Rect2(Vector2.ZERO,size), Color(0.035,0.10,0.075,0.72))
 		draw_set_transform(Vector2(406,18),0,Vector2(2,2))
@@ -278,7 +294,9 @@ func _draw() -> void:
 		panel(close_rect,GOLD.lightened(0.09) if close_rect.has_point(get_global_mouse_position()) else GOLD,9)
 		center(close_rect,"Close book",16,INK,bold)
 		return
-	if game.state in ["menu","name_entry","leaderboard","calibration"]: clubhouse.paint()
+	if game.state in ["menu","name_entry","leaderboard","calibration"]:
+		clubhouse.paint()
+		if not game.online.active: tour_ui.entry()
 	else: _game_hud()
 	if game.state=="name_entry": _name_entry()
 	if game.state=="calibration": _calibration()
@@ -423,7 +441,7 @@ func _replay_overlay() -> void:
 	center(Rect2(408,101,464,22),"BREAKFAST BALLS REPLAY",11,GOLD,bold)
 	center(Rect2(408,126,464,29),game.replay_title,18,CREAM,bold)
 	var count: int=game.replay_path.size()
-	if count>1:
+	if count>1 and not game.cup_closeup():
 		var at: int=clampi(int((game.replay_time/game.replay_duration)*(count-1)),0,count-1)
 		for n in range(1,7):
 			var index: int=at-n*maxi(1,count/90)
@@ -453,16 +471,27 @@ func _game_hud() -> void:
 	var pixels := 19
 	while pixels > 12 and bold.get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,pixels).x > 180: pixels -= 1
 	text(Vector2(295,79),title,pixels,CREAM,bold)
-	text(Vector2(505,53),"CALM" if game.practice_active else "PAR %d"%h[1],17,CREAM,bold)
-	text(Vector2(505,77),"NO WIND" if game.practice_active else "%d YARDS"%Data.hole_yards(game.hole_index,game.round_tees,game.course_index),12,MUTED)
-	text(Vector2(629,53),"STREAK %d  ·  BEST %d"%[game.drills.streak,game.drills.best_streak] if game.practice_active else "CLOSEST TO PIN" if game.mode==2 else "STROKE PLAY" if game.mode==0 else "SKINS · POT %d"%game.skin_pot,14,GOLD,bold)
-	var tee: String = course_picker.tee_label(game.course_index,game.round_tees).to_upper()
-	if game.remote_timing_enabled: tee = Data.COURSES[game.course_index].tees[game.round_tees].to_upper()+" TEES · REMOTE"
-	text(Vector2(629,78),"R RETRY · 1/2/3 STATION" if game.practice_active else tee,12,MUTED)
+	if game.tour.active and game.tour.stop.holes.size() == 1:
+		var stop: Dictionary = game.tour.stop
+		text(Vector2(502,53),"BRONZE",16,CREAM,bold)
+		text(Vector2(502,77),TourUI.Stops.format_score(stop, stop.goals[0]),13,MUTED)
+	else:
+		text(Vector2(505,53),"CALM" if game.practice_active else "PAR %d"%h[1],17,CREAM,bold)
+		text(Vector2(505,77),"NO WIND" if game.practice_active else "%d YARDS"%Data.hole_yards(game.hole_index,game.round_tees,game.course_index),12,MUTED)
+	if game.tour.active:
+		text(Vector2(627,53),"PERSONAL TOUR  ·  %02d / 12" % (game.tour.index+1),14,GOLD,bold)
+		text(Vector2(627,78),game.tour.stop.brief,14,CREAM,bold)
+	else:
+		text(Vector2(629,53),"STREAK %d  ·  BEST %d"%[game.drills.streak,game.drills.best_streak] if game.practice_active else "CLOSEST TO PIN" if game.mode==2 else "STROKE PLAY" if game.mode==0 else "SKINS · POT %d"%game.skin_pot,14,GOLD,bold)
+		var tee: String = course_picker.tee_label(game.course_index,game.round_tees).to_upper()
+		if game.remote_timing_enabled: tee = Data.COURSES[game.course_index].tees[game.round_tees].to_upper()+" TEES · REMOTE"
+		text(Vector2(629,78),"R RETRY · 1/2/3 STATION" if game.practice_active else tee,12,MUTED)
 	if game.online.active:
 		plate(Rect2(866,40,105,39),Color("104f3d"),19,Color("508462"))
 		var status: String="SYNCING…" if game.online.pending else "WATCHING" if watching else "YOUR TURN"
 		center(Rect2(866,40,105,39),status,12,GOLD,bold)
+	elif game.tour.active and game.tour.stop.kind != "strokes":
+		button(Rect2(866,40,105,39),"Retry","tour_retry")
 	else: button(Rect2(866,40,105,39),"Retry" if game.practice_active else "Card","retrypractice" if game.practice_active else "card")
 	if watching:
 		button(Rect2(981,40,105,39),"V  "+VIEWS[game.online.view],"overview",game.online.view!=0)
@@ -546,12 +575,12 @@ func _game_hud() -> void:
 	if not watching: _bag()
 	_swing_pad()
 	draw_rect(Rect2(0,765,1280,35),Color("02261fe6"))
-	text(Vector2(26,787),"ONLINE · H Help · M Book · V Switch view · Leave room above the game" if game.online.active else "H  Help     M  Book     V  Flyover     R  Retry     ESC  Pause" if game.practice_active else "H  Help     M  Book     V  Flyover     TAB  Scorecard     ESC  Pause",12,Color("e9ebd6"))
+	text(Vector2(26,787),"ONLINE · H Help · M Book · V Switch view · Leave room above the game" if game.online.active else "H  Help     M  Book     V  Flyover     R  Retry     ESC  Pause" if game.practice_active or game.tour.active else "H  Help     M  Book     V  Flyover     TAB  Scorecard     ESC  Pause",12,Color("e9ebd6"))
 	text(Vector2(639,787),"V  Golfer / Flyover / Green · Only your view changes" if watching else "R retry · 1 putt / 2 chip / 3 pitch" if game.practice_active else "Hold Space · Release on center" if game.input_style==0 else "Click gold pad · Pull down · Return & release",12,Color("e9ebd6"))
 	if game.state=="flight" and game.swing_elapsed>1.65:
 		panel(Rect2(423,116,418,72),INK,12)
 		center(Rect2(423,120,418,29),game.last_shot,16,GOLD,bold)
-		center(Rect2(423,151,418,27),"%s  ·  %s"%[game.shot_distance_text(game.shot_distance),"IN FLIGHT" if game.in_air else "ROLLING"],14,CREAM)
+		center(Rect2(423,151,418,27),game.shot_progress_text().to_upper(),14,CREAM)
 
 func _turn_banner() -> void:
 	var cue: bool=game.online.turn_cue>0
@@ -739,7 +768,7 @@ func _map_point(p: Vector3,r: Rect2) -> Vector2:
 	return yardage_book.project(p,r)
 
 func _ball_tracker() -> void:
-	if game.impact_pending:
+	if game.impact_pending or game.cup_closeup():
 		return
 	var raw: Vector2=game.camera.unproject_position(game.ball.global_position)
 	if game.camera.is_position_behind(game.ball.global_position): raw=Vector2(640,130)
@@ -792,10 +821,16 @@ func power_ruler(rect: Rect2) -> void:
 func draw_plan(area: Rect2) -> void:
 	if game.preview.is_empty() or not game.can_control_turn(): return
 	var camera: Camera3D = game.camera
-	if game.practice_active:
-		var station: int = game.practice_station
+	if game.practice_active or (game.tour.active and game.tour.stop.kind == "pin"):
+		var radii: Array
+		if game.tour.active:
+			# Tour distances are stored in tenths of a foot.
+			radii = game.tour.stop.goals.map(func(goal): return goal / 10.0)
+		else:
+			var station: int = game.practice_station
+			radii = [game.drills.radius(station), game.drills.SILVER[station], game.drills.GOLD[station]]
 		# Concentric goals follow the actual contours and medal distances.
-		for radius in [game.drills.radius(station),game.drills.SILVER[station],game.drills.GOLD[station]]:
+		for radius in radii:
 			if radius <= 0: continue
 			var ring := PackedVector2Array()
 			for i in range(49):
@@ -808,7 +843,7 @@ func draw_plan(area: Rect2) -> void:
 				if not area.has_point(screen): break
 				ring.append(screen)
 			if ring.size()==49:
-				draw_polyline(ring, Color(GOLD,0.85) if radius==game.drills.radius(station) else Color(CREAM,0.5),1.8,true)
+				draw_polyline(ring, Color(GOLD,0.85) if radius==radii[0] else Color(CREAM,0.5),1.8,true)
 	# For a free swing the ring and yardage book show stock distance. Keep
 	# the fairway clear until a shot is planned, except when reading a green.
 	if game.planned_power==0.0 and game.club!=13 and not game.overview: return
@@ -1023,7 +1058,11 @@ func _pause() -> void:
 	if game.focus_paused: center(Rect2(444,316,392,25),"Paused when you left the game.",13,MUTED)
 	button(Rect2(464,349,352,46),"BACK TO THE FAIRWAY","resume",false,true)
 	button(Rect2(464,410,352,42),"How to swing","help")
-	button(Rect2(464,466,352,42),"End round & return to menu","menu")
+	if game.tour.active:
+		button(Rect2(464,460,170,42),"Tour stops","tour")
+		button(Rect2(646,460,170,42),"Retry stop","tour_retry")
+		button(Rect2(464,510,352,42),"Back to clubhouse","menu")
+	else: button(Rect2(464,466,352,42),"End round & return to menu","menu")
 
 func _help() -> void:
 	buttons.clear()
@@ -1061,6 +1100,9 @@ func _can_read_book() -> bool:
 
 func _input(event: InputEvent) -> void:
 	if game.player_feedback!=null and game.player_feedback.visible: return
+	if tour_ui.repeated_press(event):
+		get_viewport().set_input_as_handled()
+		return
 	if course_picker.preview >= 0 and game.state == "menu" and event is InputEventKey:
 		if event.pressed and not event.echo: course_picker.handle_key(event.keycode)
 		get_viewport().set_input_as_handled()
@@ -1132,6 +1174,8 @@ func _action(action: String) -> void:
 			if not parts[0] in turn_actions or not game.can_control_turn(): return
 	if parts[0]!="golfer": reset_golfer_picks()
 	match parts[0]:
+		"tour", "tour_stop", "tour_play", "tour_watch", "tour_retry", "tour_next", "tour_recap":
+			tour_ui.action(parts[0], value)
 		"courses", "course", "coursetees", "choosecourse", "closecourses":
 			course_picker.action(parts[0], value)
 		"feedback": game.player_feedback.open_form()
@@ -1188,4 +1232,6 @@ func _action(action: String) -> void:
 			game.pause_play()
 		"resume": game.resume_play()
 		"menu": game.return_to_menu()
+	if game.tour.active and game.state == "aim" and parts[0] in ["tour_play", "tour_retry", "next", "continue", "resume"]:
+		tour_ui.entered_play()
 	queue_redraw()

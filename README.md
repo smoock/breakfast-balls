@@ -45,6 +45,10 @@ Parsec requires no game SDK, App ID, submission fee, or game server. It streams 
 
 On a phone, swipe the fairway to aim and use the arrows for small changes. Hold the gold button to swing. For a draw or fade, move sideways inside the button with a club other than the putter. Slide off to cancel. During a local shot, tap **4×** or press **F** to speed up the flight and roll. Press again to return to normal speed. Online rooms always play at normal speed.
 
+## Personal Tour
+
+Choose **Personal Tour** in the Godot clubhouse to play a [12-stop solo season](PERSONAL_TOUR.md). Start with a 100-yard carry at Augusta, earn bronze to unlock the next stop, and replay any unlocked stop to improve your best. Checkpoints and medals stay on this device. No account is required.
+
 ## Golfer abilities
 
 Choose a play style with five ratings, each from 1–10 (higher is better). The eight starting golfers each have 30 points and different strengths. Ernie is the neutral all-rounder. The clubhouse and online-room selector show the same profiles used by gameplay.
@@ -147,7 +151,11 @@ Players tee off in order, then the farthest unfinished ball plays next. Stroke P
 
 Water costs one stroke. The ball drops on the approach bank when space permits and otherwise returns to its previous safe lie. The stone bridge deck is playable. Out-of-bounds costs one stroke and a replay from the previous lie. Each hole caps at par + 5.
 
-The shared terrain model controls ball bounce, roll, green slope, rough, bunkers, water and bounds. Wind affects airborne balls, trees can deflect shots, and spin changes flight and landing behavior. For a putt to drop, the whole ball must fit inside the rim. Firmer putts need to cross closer to the centre. A ball travelling at 2.5 m/s or faster at the hole rolls through. Distances vary with elevation, lie, wind and roll; the displayed bag distances are carry baselines. Physics is simplified for accessible play, not a professional golf simulator.
+The shared terrain model controls ball bounce, roll, green slope, rough, bunkers, water and bounds. Wind affects airborne balls, trees can deflect shots, and spin changes flight and landing behavior. Distances vary with elevation, lie, wind and roll. The displayed bag distances are carry baselines.
+
+Putts and approaches play to the same recessed cup. A soft putt can catch the edge and curl in. More pace on the same line can send it around the lip and back onto the green. Even a straight putt can dip, hit the far edge and hop out. An approach can fly over the opening, land directly in it or roll in after landing. The flagstick lifts out of view for the finish. The game keeps the ball and cup enlarged for readability and slows very fast crossings so you can see the contact.
+
+Run `godot --headless --script res://tests/putting_precision_tests.gd` to check the ball path, scoring and replays. With a display, run `godot --fixed-fps 60 --resolution 1280x800 --script res://tests/cup_visual_qa.gd -- --output="$PWD/test-results/cup"` to capture centre putts, both rim outcomes and a chip from the practice fairway. Append `--sequence` to save the finishes at 30 frames per second.
 
 ## Distance source
 

@@ -122,6 +122,7 @@ static func snapshot(source: Node) -> Dictionary:
 		"path_offset":source.path_offset,"shot_shape":source.shot_shape,
 		"practice_medal":source.drills.last_medal,"practice_streak":source.drills.streak,
 		"practice_active":source.practice_active,"practice_station":source.practice_station,
+		"tour":source.tour.snapshot(),
 		"player_count":source.player_count,"player_index":source.player_index,
 		"golfer":source.active_golfer(),"golfer_ratings":source.Data.GOLFER_PROFILES[source.active_golfer()].ratings.duplicate(),
 		"club_range":source.club_range(),"contact_speed":source.contact_speed(),
