@@ -476,6 +476,7 @@ func portrait(at: Vector2, radius: float, identity: int, rim: Color, canvas: Can
 	GolferPortrait.draw_on(canvas if canvas != null else self, at, radius, identity, rim)
 
 func _game_hud() -> void:
+	draw_pin_target()
 	# Keep the shooter's layout stable while the server saves a swing.
 	var watching: bool=game.online.active and not game.online.owns_turn()
 	var h: Array=Data.holes(game.course_index)[game.hole_index]
@@ -533,8 +534,9 @@ func _game_hud() -> void:
 	text(Vector2(113,193),"SHOT %d  /  %s"%[p.strokes+1 if game.state=="aim" else p.strokes,game.course.lie_at(game.ball_pos)],12,MUTED)
 	# Keep the flag and the line to the cup clear under pressure.
 	var pressure: String = game.pressure_reason()
+	var hint: String = game.multiplayer_hint()
 	if not pressure.is_empty():
-		var badge := Rect2(24,328 if p.breakfast_used or game.mode==2 else 292,308,33)
+		var badge := Rect2(24,328 if p.breakfast_used or game.mode==2 or hint!="" else 292,308,33)
 		panel(badge,INK,9,GOLD)
 		center(badge,"%s · COMPOSURE %d/10"%[pressure,Data.golfer_rating(p.golfer,Data.GolferStat.COMPOSURE)],12,GOLD,bold)
 	if game.practice_active:
@@ -549,12 +551,12 @@ func _game_hud() -> void:
 		draw_line(Vector2(40,424),Vector2(316,424),Color("537465"))
 		var gold: String = "Sink it" if station==0 else "Within %d ft" % game.drills.GOLD[station]
 		text(Vector2(40,453),"Silver %d ft   ·   Gold   %s" % [game.drills.SILVER[station],gold],14,CREAM)
-	if p.breakfast_used:
+	if game.mode==2 or hint!="":
+		panel(Rect2(24,290,308,31),INK,9)
+		center(Rect2(24,290,308,31),hint.to_upper() if hint!="" else "ONE SHOT · HIT THE GREEN · 100 PTS MAX",12,GOLD,bold)
+	elif p.breakfast_used:
 		panel(Rect2(24,290,222,29),INK,8)
 		center(Rect2(24,290,222,29),"BREAKFAST BALL USED",11,GOLD,bold)
-	if game.mode==2:
-		panel(Rect2(24,290,308,31),INK,9)
-		center(Rect2(24,290,308,31),"ONE SHOT · HIT THE GREEN · 100 PTS MAX",12,GOLD,bold)
 	if game.online.active and game.state=="aim" and (game.online.turn_cue>0 or game.online.recap!=""):
 		_turn_banner()
 	if game.breakfast_flash>0 and game.state=="aim":
@@ -666,10 +668,10 @@ func _live_scores(compact: bool,compact_top: float=0.0) -> void:
 		if not compact: text(Vector2(596,y+5),lie,size,color)
 		center(Rect2(distance_x-35,y-12,70,24),distance,size,color)
 
-func _other_balls(maprect: Rect2=Rect2()) -> void:
+func _other_balls(maprect: Rect2=Rect2(), view_area := Rect2(340,211,680,335)) -> void:
 	# The dot stays on the actual lie. Move only its label when balls cluster.
 	var on_map: bool=maprect.has_area()
-	var area:=maprect if on_map else Rect2(340,211,680,335)
+	var area:=maprect if on_map else view_area
 	var occupied: Array[Rect2]=[]
 	if on_map:
 		for pos in [game.ball_pos,game.course.pin]:
@@ -837,6 +839,49 @@ func power_ruler(rect: Rect2) -> void:
 	var dot := Vector2(x+width*power,rail.get_center().y)
 	draw_circle(dot,7,INK,true,-1,true)
 	draw_circle(dot,5,CREAM if free else accent,true,-1,true)
+
+# Sample the green once per target. The camera and book project the same arcs,
+# leaving gaps wherever a finish inside the distance would be off the green.
+var _pin_key := []
+var _pin_arcs := PackedVector3Array()
+
+func pin_arcs() -> PackedVector3Array:
+	var feet: int = game.pin_target_feet()
+	if feet==0: return PackedVector3Array()
+	var pin: Vector3 = game.course.pin
+	var key := [game.course.terrain_mesh.get_instance_id(),pin,feet]
+	if key==_pin_key: return _pin_arcs
+	_pin_key=key
+	_pin_arcs.clear()
+	var previous := Vector3.ZERO
+	var on_green := false
+	for i in range(65):
+		var offset: Vector2 = Vector2.from_angle(i*TAU/64.0)*feet*game.YARD/3.0
+		var point: Vector3 = game.course.ground_point(pin.x+offset.x,pin.z+offset.y,0.07)
+		var valid: bool = game.course.lie_at(point)=="GREEN"
+		if valid and on_green:
+			_pin_arcs.append(previous)
+			_pin_arcs.append(point)
+		previous=point
+		on_green=valid
+	return _pin_arcs
+
+func draw_pin_target(plot := Rect2()) -> void:
+	var arcs := pin_arcs()
+	if arcs.is_empty(): return
+	var camera: Camera3D = game.camera
+	var lines := PackedVector2Array()
+	for i in range(0,arcs.size(),2):
+		var a := arcs[i]
+		var b := arcs[i+1]
+		if plot.has_area():
+			lines.append_array(yardage_book.clip_segment(yardage_book.project(a,plot),yardage_book.project(b,plot),plot))
+		elif not camera.is_position_behind(a) and not camera.is_position_behind(b):
+			lines.append(camera.unproject_position(a))
+			lines.append(camera.unproject_position(b))
+	if lines.is_empty(): return
+	draw_multiline(lines,Color(INK,0.7),3.5,true)
+	draw_multiline(lines,GOLD,1.8,true)
 
 func draw_plan(area: Rect2) -> void:
 	if game.preview.is_empty() or not game.can_control_turn(): return

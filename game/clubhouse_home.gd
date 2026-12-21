@@ -21,9 +21,6 @@ func _init(owner_hud: Control) -> void:
 func paint() -> void:
 	phone = hud.mobile_layout
 	var size: Vector2 = hud.size
-	if phone and size.x >= 460 and size.x > size.y:
-		_landscape(size)
-		return
 	var short := phone and size.y < 490
 	var width := minf(440, size.x - 24) if phone else 482.0
 	var x := roundf((size.x - width) / 2) if phone else 64.0
@@ -34,6 +31,10 @@ func paint() -> void:
 	var gap := 8.0 if short else 12.0 if phone else 18.0
 	var nav_h := 44.0 if short else 50.0 if phone else 58.0
 	var y := size.y - (card_h + gap * 2 + other_h + nav_h + 54) if phone else 165.0
+	# A narrow landscape canvas can also be too short for the stacked rows.
+	if phone and size.x > size.y and (size.x >= 460 or y < 0):
+		_landscape(size)
+		return
 	_scenery(size, y)
 	if phone:
 		_brand(Rect2(x, maxf(0, y - 92), width, minf(y, 92)))

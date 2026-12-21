@@ -167,13 +167,14 @@
       </nav>
     </header>
     <aside id="online-bar" class="online-bar" aria-label="Online round" hidden>
-      <button id="online-room-details" class="text-button">Room <strong id="online-bar-code"></strong></button>
+      <button id="online-room-details" class="text-button" aria-haspopup="dialog" aria-controls="online-dialog">Room <strong id="online-bar-code"></strong></button>
       <span id="online-bar-status" role="status" aria-live="polite">Connecting…</span>
       <button id="online-cover" class="text-button" hidden>Cover turn</button>
       <button id="online-reclaim" class="text-button" hidden>Take back my turn</button>
       <button id="online-recover" class="text-button" hidden>Recover interrupted shot</button>
-      <button id="online-rematch" class="text-button" hidden>Rematch ↗</button>
-      <button id="online-check" class="text-button" hidden>Check for rematch</button>
+      <button id="online-rematch" class="text-button" hidden>Rematch<span aria-hidden="true"> ↗</span></button>
+      <button id="online-check" class="text-button" aria-label="Check for rematch" hidden>Check<span> for rematch</span></button>
+      <button id="online-react" class="text-button" type="button" aria-controls="online-reactions" aria-expanded="false" hidden>React</button>
       <div id="online-reactions" role="group" aria-label="Send a reaction" hidden>
         <button type="button" data-reaction="0">Nice shot!</button>
         <button type="button" data-reaction="1">Get in!</button>
@@ -324,6 +325,7 @@
       </form>
     </div>
     <div id="online-lobby" hidden>
+      <button id="online-room-recover" class="text-button" hidden>Recover interrupted shot</button>
       <div class="online-invite-card"><div><span class="eyebrow">Your private room</span><strong id="online-room-code"></strong></div><button id="online-copy" class="text-button">Copy invite link</button></div>
       <div class="online-course-row">
         <p id="online-round-summary" class="lead"></p>
@@ -332,7 +334,6 @@
       <ol id="online-roster" class="online-roster" aria-label="Golfers in the room"></ol>
       <p id="online-lobby-hint" class="dialog-note"></p>
       <button id="online-start" class="primary online-primary" hidden>Tee off together <span aria-hidden="true">→</span></button>
-      <button id="online-room-recover" class="text-button" hidden>Recover interrupted shot</button>
       <button id="online-return" class="text-button" hidden>Back to the round</button>
       <button id="online-lobby-leave" class="text-button">Leave room</button>
       <button id="online-forget" class="text-button" hidden>Leave and forget my seat</button>
@@ -388,7 +389,7 @@
         const controls = usePhoneLayout() ? touch : keyboard;
         byId('canvas-instructions').textContent = (online ? 'On your turn, ' + controls : controls[0].toUpperCase() + controls.slice(1))
           + (online ? ' The scorecard appears when all golfers finish a hole.' : usePhoneLayout() ? '' : ' Tab opens the scorecard. Escape pauses.')
-          + (usePhoneLayout() ? (online ? ' Tap Room for reactions and group controls.' : '')
+          + (usePhoneLayout() ? (online ? ' Tap React to cheer, or Room for group controls.' : '')
              : ' Shift plus Tab leaves the game and moves to the page controls.');
         if (state === 'playing') byId('footer-hint').textContent = !byId('club-online').hidden
           ? 'Enter to play · Tab to browse · H for help · Shift + Tab for page controls'
@@ -402,6 +403,7 @@
         document.documentElement.dataset.phonePreview = String(previewPhone && !phone.matches);
         sizeCanvas();
         updateControls();
+        window.BreakfastOnline?.refreshLayout();
       }
       phone.addEventListener('change', updatePhoneLayout);
       new ResizeObserver(sizeCanvas).observe(canvas);

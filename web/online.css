@@ -130,7 +130,7 @@ html[data-online="true"][data-game-state="playing"] .stage { width: min(1280px, 
 #online-dialog #online-code-label { font: 750 13px system-ui, sans-serif; margin-bottom: 8px; }
 #online-dialog #online-join { min-height: 44px; }
 #online-dialog legend { font-size: 26px; margin: 0 0 12px; padding: 0; }
-.online-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.online-fields { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 12px; }
 .online-player .online-fields { grid-template-columns: 2fr 3fr; }
 #online-course-options .online-wide { grid-column: 1 / -1; }
 .online-course-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -283,7 +283,14 @@ html[data-online="true"][data-game-state="playing"] .stage { width: min(1280px, 
 #online-dialog :is(#online-reset, #online-forget) { display: block; margin: 12px auto; border: none; box-shadow: none; background: transparent; color: var(--muted); }
 @media (min-width: 840px) {
   #online-dialog:not(.invited):has(#online-setup:not([hidden])) { width: min(880px, 100% - 32px); }
-  #online-dialog:not(.invited) #online-form { display: grid; grid-template-columns: 1.06fr 1fr; gap: 28px; }
+}
+/* A desktop phone preview constrains the dialog inside a wide viewport.
+   Split the form only when the dialog itself has room for both columns. */
+@container (min-width: 540px) {
+  #online-dialog:not(.invited) #online-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+}
+@container (min-width: 740px) {
+  #online-dialog:not(.invited) #online-form { grid-template-columns: 1.06fr 1fr; gap: 28px; }
   /* Keep name and room code together when joining. The stats can expand
      independently beside them without moving the Join button. */
   #online-dialog:not(.invited) #online-form:has(#online-code-options:not([hidden])) {
@@ -308,7 +315,6 @@ html[data-online="true"][data-game-state="playing"] .stage { width: min(1280px, 
 }
 @media (min-width: 625px) and (max-width: 839px) and (orientation: landscape) {
   #online-dialog:not(.invited):has(#online-setup:not([hidden])) { width: calc(100% - 24px); padding: 14px; }
-  #online-dialog:not(.invited) #online-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
   #online-dialog .eyebrow { display: none; }
   #online-dialog h2 { font-size: 26px; }
   #online-actions { margin: 8px 0; }
@@ -321,14 +327,19 @@ html[data-online="true"][data-game-state="playing"] .stage { width: min(1280px, 
   #online-golfer-stats .golfer-portrait { width: 66px; margin-right: 10px; }
   #online-golfer-stats > strong { font-size: 21px; }
   .golfer-stat { grid-template-columns: 45% 1fr 36px; column-gap: 6px; padding: 4px 0; }
-  #online-course-options .online-fields { grid-template-columns: 1fr 1fr; }
   .online-fields { gap: 10px; }
   .online-invite-card { padding: 10px; }
   #online-room-code { font-size: 22px; }
   #online-dialog :is(#online-join, #online-copy) { font-size: 13px; padding-inline: 10px; }
   .online-roster li { gap: 7px; }
 }
+/* Leave space for the native select arrow beside the longest tee and route
+   names. A field group may also be narrow on a landscape phone. */
+@container (max-width: 350px) {
+  #online-dialog .online-fields select { padding-inline: 5px; }
+}
 @container (max-width: 304px) {
+  .online-fields label { grid-column: 1 / -1; }
   #online-dialog h2::after, #online-dialog .eyebrow { display: none; }
   #online-actions button { font-size: 12px; }
   #online-name-help { grid-row: 2; }
@@ -349,8 +360,8 @@ html[data-online="true"][data-game-state="playing"] .stage { width: min(1280px, 
 }
 #online-dialog.invited fieldset + fieldset { margin-top: 0; }
 
-/* A phone shares the 44px header between the room, turn status and tools.
-   The roster contains the remaining actions, in both orientations. */
+/* On phones the 44px header keeps Room, a two-line turn label and either
+   React or Rematch alongside the game controls in both orientations. */
 html[data-phone-layout="true"] #online-dialog {
   width: min(540px, 100% - var(--safe-left) - var(--safe-right) - 20px);
   max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 20px);
@@ -361,12 +372,24 @@ html[data-phone-layout="true"][data-online="true"][data-game-state="playing"] .t
 html[data-phone-layout="true"][data-game-state="playing"] #fullscreen { display: grid; place-items: center; font-size: 0; width: 44px; }
 html[data-phone-layout="true"][data-game-state="playing"] #fullscreen svg { display: block; width: 18px; height: 18px; }
 html[data-phone-layout="true"][data-game-state="playing"] #fullscreen span { position: absolute; }
-@media (max-width: 359px) {
-  html[data-phone-layout="true"] #online-bar-code { display: none; }
+html[data-phone-layout="true"][data-game-state="playing"] .online-bar { grid-area: 1 / 1; position: relative; z-index: 1; width: 100%; min-width: 0; margin: 0; padding: 0; border-radius: 0; gap: 0; flex-wrap: nowrap; background: none; box-shadow: none; }
+html[data-phone-layout="true"] #online-bar-status { order: 0; min-width: 0; flex: 1; padding: 0 2px; text-align: center; line-height: 1.2; }
+html[data-phone-layout="true"] .online-bar :is(#online-bar-code, #online-leave, #online-recover, #online-rematch span, #online-check span) { display: none; }
+html[data-phone-layout="true"] #online-react { color: var(--gold); box-shadow: inset 0 0 0 1px #ffce2c80; }
+html[data-phone-layout="true"] #online-react[aria-expanded="true"] { background: var(--gold); color: var(--green); }
+html[data-phone-layout="true"] #online-reactions {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: max(6px, 100% - 280px);
+  width: min(280px, var(--play-width) - var(--safe-left) - var(--safe-right) - 12px);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--gold);
+  border-radius: 18px;
+  background: linear-gradient(#09513f, #032a22);
+  box-shadow: 0 4px 12px #001e1680;
 }
-html[data-phone-layout="true"][data-game-state="playing"] .online-bar { grid-area: 1 / 1; width: 100%; min-width: 0; margin: 0; padding: 0; border-radius: 0; gap: 0; flex-wrap: nowrap; background: none; box-shadow: none; }
-html[data-phone-layout="true"] #online-bar-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-html[data-phone-layout="true"] .online-bar :is(#online-leave, #online-recover) { display: none; }
-html[data-phone-layout="true"] #online-dialog #online-reactions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-html[data-phone-layout="true"] #online-dialog #online-reactions button { min-height: 44px; font-size: 12px; }
-html[data-phone-layout="true"] #online-dialog :is(#online-reclaim, #online-cover, #online-rematch, #online-check) { width: 100%; margin-bottom: 12px; }
+html[data-phone-layout="true"] #online-reactions button { min-height: 44px; font-size: 13px; }
+html[data-phone-layout="true"] #online-dialog :is(#online-reclaim, #online-cover, #online-room-recover) { width: 100%; margin: 12px 0; }

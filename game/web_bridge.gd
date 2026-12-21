@@ -139,6 +139,7 @@ static func snapshot(source: Node) -> Dictionary:
 		"online_view":source.online.view,"online_turn_cue":source.online.turn_cue,
 		"online_cover":source.online.cover_seat,"online_recap":source.online.recap,
 		"online_result_delay":source.online.result_delay,
+		"multiplayer_hint":source.multiplayer_hint(),"pin_target_feet":source.pin_target_feet(),
 		"course_index":source.course_index,"course_id":source.Data.COURSES[source.course_index].id,
 		"course_preview":source.hud.course_picker.preview,
 		"round_holes":source.round_holes.duplicate(),"round_tees":source.round_tees,"tees":source.tees,

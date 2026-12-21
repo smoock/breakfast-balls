@@ -143,6 +143,31 @@ func check_short_strokes() -> void:
 				host._physics_process(1.0/60); guest._physics_process(1.0/60)
 			check(is_equal_approx(extent,host.stroke_extent) and is_equal_approx(extent,guest.stroke_extent),"stroke size stays fixed after impact as the ball slows")
 
+func check_pin_targets() -> void:
+	check(host.pin_target_feet()==0 and host.multiplayer_hint()=="","no mark before the opening shot")
+	# 10.4 ft scores 89. Matching the distance wouldn't take the lead.
+	host.players[0].done=true
+	host.players[0].challenge_shot={"feet":10.4,"points":89,"valid":true,"holed":false}
+	host.player_index=1
+	var before: Dictionary=host.online.snapshot()
+	guest.online.apply_snapshot(before)
+	check(host.pin_target_feet()==10 and guest.pin_target_feet()==10,"shooter and watcher target the next scoring band")
+	check("10 ft" in guest.multiplayer_hint() and guest.multiplayer_hint()==host.multiplayer_hint(),"both players see the same cue")
+	var arcs: PackedVector3Array=host.hud.pin_arcs()
+	check(arcs.size()>=2 and arcs.size()%2==0,"target on opening green has visible segments")
+	for point in arcs:
+		var offset: Vector3=point-host.course.pin
+		if not is_equal_approx(Vector2(offset.x,offset.z).length(),10*host.YARD/3.0) or host.course.lie_at(point)!="GREEN":
+			check(false,"target stays on the green at the scoring radius")
+			break
+	check(host.online.snapshot()==before,"reading the target leaves the room snapshot unchanged")
+	host.players[0].challenge_shot={"feet":110.0,"points":0,"valid":false,"holed":false}
+	check(host.pin_target_feet()==99 and "green" in host.multiplayer_hint(),"a missed green still requires a scoring shot")
+	host.players[0].challenge_shot={"feet":0.8,"points":99,"valid":true,"holed":false}
+	check(host.hud.pin_arcs().is_empty() and "Ace to lead" in host.multiplayer_hint(),"only an ace beats 99")
+	host.players[0].challenge_shot={"feet":0.0,"points":100,"valid":true,"holed":true}
+	check(host.pin_target_feet()==0 and "Ace to tie" in host.multiplayer_hint(),"an ace can only be matched")
+
 func check_courses() -> void:
 	host.select_course(5); host.amen_corner=true
 	guest.select_course(2); guest.amen_corner=false
@@ -153,9 +178,11 @@ func check_courses() -> void:
 	check(first.snapshot.course_id=="st_andrews" and host.course_index==1 and guest.course_index==1 and same_round(),"both clients load the room course independently of their local choices")
 	check(guest.round_holes==[7,10,7] and not host.amen_corner,"Old Course challenge uses its two par threes")
 	var opening: Vector3=host.course.pin
+	check_pin_targets()
 	# Reconnect directly to the final pin after missing the intervening hole.
 	host.round_position=2; host.start_hole()
 	guest.online.apply_snapshot(host.online.snapshot())
+	check(host.multiplayer_hint()=="" and guest.pin_target_feet()==0,"new hole clears previous pin target")
 	check(host.course.pin!=opening and guest.course.pin==host.course.pin and same_round(),"reconnecting on the same green rebuilds the alternate pin")
 	var bad: Dictionary=first.snapshot.duplicate(true)
 	bad.course_id="unknown"
@@ -168,6 +195,20 @@ func check_courses() -> void:
 	host.online.receive(wire(start))
 	var featured:=commit(host,guest,host_messages)
 	check(featured.snapshot.trio and guest.course_index==4 and guest.round_holes==[15,16,17] and guest.round_tees==1 and same_round(),"featured route and club tees survive a skins round handoff")
+	host.players[1].strokes=3; host.players[0].strokes=2
+	check(host.multiplayer_hint()=="","no skin claim while another golfer can play")
+	host.players[1].done=true
+	check("carryover" in host.multiplayer_hint(),"closing tie carries a skin")
+	host.players.append(host.players[1].duplicate(true))
+	check(host.multiplayer_hint()=="","no carryover prompt when a tie is already guaranteed")
+	host.players.pop_back()
+	host.round_position=2
+	check("tie the hole" in host.multiplayer_hint(),"the final hole can't carry a skin")
+	host.players[0].strokes=1; host.skin_pot=2
+	check("2 skins" in host.multiplayer_hint(),"closing shot names the accumulated pot")
+	host.mode=0; host.players[0].strokes=0
+	host.players[0].scores=[4,5]; host.players[1].scores=[3,4]
+	check(host.multiplayer_hint()=="2 back · Final hole","stroke play compares completed scores on the tee")
 	host.online.leave(); guest.online.leave()
 
 func run() -> void:
