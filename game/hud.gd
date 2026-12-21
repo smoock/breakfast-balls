@@ -20,7 +20,10 @@ var serif: Font=ThemeDB.fallback_font
 var display_font: Font = preload("res://game/assets/fonts/Lobster-Regular.ttf")
 var mascot: Texture2D = preload("res://game/assets/mascot.webp")
 var vista: Texture2D = preload("res://game/assets/landscape/clubhouse.webp")
-var clubhouse: RefCounted
+const Clubhouse = preload("res://game/clubhouse.gd")
+var clubhouse: Clubhouse
+var menu_focus := ""
+var home_press := ""
 const TourUI = preload("res://game/personal_tour_ui.gd")
 var tour_ui: TourUI
 const CoursePicker = preload("res://game/course_picker.gd")
@@ -40,6 +43,7 @@ var mobile_play: MobilePlay
 const MobileMenus = preload("res://game/mobile_menus.gd")
 var mobile_menus: MobileMenus
 var browser_launcher: JavaScriptObject
+var online_link_visible := false
 var last_mobile_state := ""
 var last_window_size := Vector2i.ZERO
 
@@ -48,7 +52,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	yardage_book.attach(self)
 	course_picker = CoursePicker.new(self)
-	clubhouse = preload("res://game/clubhouse.gd").new(self)
+	clubhouse = Clubhouse.new(self)
 	tour_ui = TourUI.new(self)
 	mobile_play = MobilePlay.new(self)
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -76,9 +80,7 @@ func _ready() -> void:
 	donate_focus.set_border_width_all(2)
 	donate_focus.set_corner_radius_all(6)
 	donate_button.add_theme_stylebox_override("focus",donate_focus)
-	donate_button.pressed.connect(func():
-		donation_message=Donations.open_checkout(game)
-		queue_redraw())
+	donate_button.pressed.connect(_action.bind("donate"))
 	donate_button.hide()
 	add_child(donate_button)
 	# Ship the browser's typefaces and UI glyphs instead of depending on the host.
@@ -142,23 +144,36 @@ func _update_mobile_view() -> void:
 		queue_redraw()
 	last_window_size = physical
 
+func home_visible() -> bool:
+	return (game.state == "menu" and clubhouse.page == "home" and course_picker.preview < 0
+		and not game.help_open and not game.settings_open and not game.parsec_setup_open)
+
 func touch_targets() -> Dictionary:
-	if not mobile_layout:
-		var tour_targets := {}
-		for button_data in buttons:
-			var action: String = button_data[1]
-			if action.begins_with("tour") or (game.tour.active and action in ["menu", "pause", "skip"]):
-				var box: Rect2 = button_data[0]
-				tour_targets[action] = [box.position.x, box.position.y, box.size.x, box.size.y]
-		return tour_targets
-	if mobile_menus.visible: return mobile_menus.visible_targets()
-	var result := {}
-	for action in mobile_play.targets:
-		var r: Rect2 = mobile_play.targets[action]
-		result[action] = [r.position.x, r.position.y, r.size.x, r.size.y]
-	return result
+	if game.player_feedback != null and game.player_feedback.visible: return {}
+	if mobile_layout and not home_visible():
+		if mobile_menus.visible: return mobile_menus.visible_targets()
+		var play_targets := {}
+		for action in mobile_play.targets:
+			var r: Rect2 = mobile_play.targets[action]
+			play_targets[action] = [r.position.x, r.position.y, r.size.x, r.size.y]
+		return play_targets
+	var targets := {}
+	for button_data in buttons:
+		var action: String = button_data[1]
+		if game.state in ["menu","name_entry","leaderboard"] or action.begins_with("tour") or (game.tour.active and action in ["menu", "pause", "skip"]):
+			var box: Rect2 = button_data[0]
+			targets[action] = [box.position.x, box.position.y, box.size.x, box.size.y]
+	if donate_button.visible:
+		var box := donate_button.get_rect()
+		targets["donate"] = [box.position.x, box.position.y, box.size.x, box.size.y]
+	return targets
 
 func _process(_delta: float) -> void:
+	if browser_launcher != null:
+		var can_open_room: bool = home_visible() and not game.online.active and not game.player_feedback.visible
+		if online_link_visible != can_open_room:
+			online_link_visible = can_open_room
+			browser_launcher.setClubhouse(can_open_room)
 	if course_picker.preview >= 0 and (game.state != "menu" or game.online.active):
 		course_picker.close()
 	# Fixed logical-size windows can resize without changing the viewport rect.
@@ -169,15 +184,15 @@ func _process(_delta: float) -> void:
 		if view != last_mobile_state:
 			mobile_play.cancel_input()
 			last_mobile_state = view
-	var show_donate: bool=not mobile_layout and course_picker.preview < 0 and game!=null and Donations.eligible(game)
+	var show_donate: bool = not mobile_layout and (game.state != "menu" or home_visible()) and Donations.eligible(game)
 	donate_button.visible=show_donate
-	if not Donations.eligible(game): donation_message=""
+	if not Donations.eligible(game) or (game.state == "menu" and not home_visible()): donation_message=""
 	var on_home: bool=game!=null and game.state=="menu"
 	if on_home!=donation_home_style:
 		donation_home_style=on_home
 		donation_message=""
-		donate_button.position=Vector2(326,757) if on_home else Vector2(1016,677)
-		donate_button.size=Vector2(111,32) if on_home else Vector2(132,36)
+		donate_button.position=Clubhouse.Home.DONATE.position if on_home else Vector2(1016,677)
+		donate_button.size=Clubhouse.Home.DONATE.size if on_home else Vector2(132,36)
 		for color_name in ["font_color","font_hover_color","font_focus_color","font_pressed_color"]:
 			donate_button.add_theme_color_override(color_name,CREAM if on_home else INK)
 		var hover_style: StyleBoxFlat=donate_button.get_theme_stylebox("hover")
@@ -273,7 +288,8 @@ func _draw() -> void:
 	if _faces.size()>160: _faces.clear()
 	buttons.clear()
 	if mobile_layout:
-		if not mobile_menus.visible: mobile_play.draw_hud()
+		if home_visible(): clubhouse.home.paint()
+		elif not mobile_menus.visible: mobile_play.draw_hud()
 		return
 	if game.state == "menu" and course_picker.preview >= 0:
 		course_picker.paint()
@@ -296,7 +312,6 @@ func _draw() -> void:
 		return
 	if game.state in ["menu","name_entry","leaderboard","calibration"]:
 		clubhouse.paint()
-		if not game.online.active: tour_ui.entry()
 	else: _game_hud()
 	if game.state=="name_entry": _name_entry()
 	if game.state=="calibration": _calibration()
@@ -309,9 +324,14 @@ func _draw() -> void:
 	if game.help_open: _help()
 	if game.parsec_setup_open: _parsec_setup()
 	if not game.settings_open and not game.help_open and not game.parsec_setup_open:
-		if game.state=="menu": button(Rect2(1086,759,161,32),"Send feedback","feedback")
-		elif game.state=="pause": button(Rect2(464,560,352,42),"Send feedback","feedback")
+		if game.state=="pause": button(Rect2(464,560,352,42),"Send feedback","feedback")
 		elif game.online.active and game.state in ["aim","result","finished"]: button(Rect2(1080,95,164,32),"Send feedback","feedback")
+
+	if menu_focus != "" and game.state == "menu":
+		var target: Array = touch_targets().get(menu_focus, [])
+		if not target.is_empty():
+			var rect := Rect2(target[0], target[1], target[2], target[3])
+			draw_rect(rect.grow(3), GOLD, false, 3, true)
 
 func _settings() -> void:
 	buttons.clear()
@@ -342,7 +362,7 @@ func _settings() -> void:
 		button(Rect2(306,497,328,42),"Parsec remote play","parsec")
 		button(Rect2(646,497,328,42),"Guest timing: "+("on" if game.remote_timing_enabled else "off"),"remote",game.remote_timing_enabled)
 		text(Vector2(306,566),"Parsec shares your game with guests. Enable timing to calibrate their swings.",13,Color("647454"))
-		text(Vector2(306,589),"Choose the player count on the home screen. Player 1 hosts.",13,Color("647454"))
+		text(Vector2(306,589),"Choose the number of players in Round setup. Player 1 hosts.",13,Color("647454"))
 	text(Vector2(306,675),"ESC  Back to clubhouse",12,Color("647454"))
 	button(Rect2(714,647,260,44),"DONE","closesettings",false,true)
 
@@ -364,7 +384,7 @@ func _name_entry() -> void:
 		if active: draw_line(r.position+Vector2(16,52),r.position+Vector2(46,52),GOLD,3)
 	center(Rect2(390,450,500,25),"1–5 letters  ·  Backspace to edit  ·  Enter to confirm",13,INK)
 	button(Rect2(493,498,294,53),"Next golfer   →" if game.name_entry_index+1<game.player_count else "Tee off   →","confirmname",false,not game.name_entry_value.is_empty())
-	center(Rect2(390,569,500,25),"ESC   Back to the clubhouse",13,Color("526853"))
+	button(Rect2(555,565,170,38), "Back", "cancelname")
 
 func _calibration() -> void:
 	buttons.clear()
@@ -1089,6 +1109,8 @@ func _help() -> void:
 		text(Vector2(269,y),rows[i][0],12,INK,bold)
 		text(Vector2(269,y+20),rows[i][1],14,Color("65735c"))
 	text(Vector2(269,653),"Pressure: birdie+ putts, carryover skins & final pin. Composure steadies timing.",12,Color("65735c"))
+	text(Vector2(269,685),"Press B after your opening drive for a free Breakfast Ball.",13,INK,bold)
+	text(Vector2(269,706),"Taking a retry excludes that round from club records.",13,Color("65735c"))
 	button(Rect2(715,674,295,40),"GOT IT. LET'S GOLF.","closehelp",false,true)
 
 func _book_corner() -> Vector2:
@@ -1097,6 +1119,57 @@ func _book_corner() -> Vector2:
 func _can_read_book() -> bool:
 	return (game.state == "aim" and not game.players.is_empty() and not game.help_open
 		and not game.settings_open and not game.parsec_setup_open)
+
+func _menu_key(event: InputEventKey) -> bool:
+	if not event.pressed or event.echo: return false
+	var code := event.keycode
+	if code == KEY_ESCAPE:
+		menu_focus = ""
+		if game.settings_open or game.help_open or game.parsec_setup_open: return false
+		if clubhouse.page == "home": return false
+		_action(clubhouse.golfer_back if clubhouse.page == "golfers" else "home")
+		return true
+	if not mobile_layout and not buttons.is_empty():
+		# Include the native Donate button in the same order as the canvas controls.
+		var actions := touch_targets().keys()
+		if code in [KEY_TAB, KEY_DOWN, KEY_UP, KEY_LEFT, KEY_RIGHT]:
+			var backward := code in [KEY_UP, KEY_LEFT] or (code == KEY_TAB and event.shift_pressed)
+			var index := actions.find(menu_focus)
+			if index == -1 and backward: index = 0
+			menu_focus = actions[posmod(index + (-1 if backward else 1), actions.size())]
+			queue_redraw()
+			return true
+		if code in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE] and menu_focus != "":
+			if menu_focus in actions:
+				_action(menu_focus)
+				return true
+	if code == KEY_H: menu_focus = ""
+	if game.settings_open or game.help_open or game.parsec_setup_open: return false
+	if clubhouse.page == "golfers" and code in [KEY_ENTER, KEY_KP_ENTER]:
+		_action(clubhouse.golfer_back)
+		return true
+	return false
+
+func _home_input(event: InputEvent) -> void:
+	# Only finish a tap on the row where it started. Consume the emulated mouse
+	# event too, so a tap never reaches the next sheet or a practice swing.
+	if event is InputEventScreenTouch:
+		if event.index != 0: return
+		if event.canceled:
+			home_press = ""
+			return
+	elif event is InputEventMouseButton:
+		if event.button_index != MOUSE_BUTTON_LEFT or event.device == InputEvent.DEVICE_ID_EMULATION: return
+	else: return
+	var target := ""
+	for entry in buttons:
+		if entry[0].has_point(event.position):
+			target = entry[1]
+			break
+	if event.pressed: home_press = target
+	else:
+		if target != "" and target == home_press: _action(target)
+		home_press = ""
 
 func _input(event: InputEvent) -> void:
 	if game.player_feedback!=null and game.player_feedback.visible: return
@@ -1107,8 +1180,16 @@ func _input(event: InputEvent) -> void:
 		if event.pressed and not event.echo: course_picker.handle_key(event.keycode)
 		get_viewport().set_input_as_handled()
 		return
+	if game.state == "menu":
+		if event is InputEventKey and _menu_key(event):
+			get_viewport().set_input_as_handled()
+			return
+		if event is InputEventMouseButton and event.pressed: menu_focus = ""
 	if mobile_layout:
-		if not mobile_menus.visible and mobile_play.handle_input(event):
+		if home_visible() and (event is InputEventScreenTouch or event is InputEventMouseButton):
+			_home_input(event)
+			get_viewport().set_input_as_handled()
+		elif not mobile_menus.visible and mobile_play.handle_input(event):
 			get_viewport().set_input_as_handled()
 		return
 	var click: bool = event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed
@@ -1168,16 +1249,23 @@ func _action(action: String) -> void:
 	var parts: PackedStringArray=action.split(":")
 	var value: int=int(parts[1]) if parts.size()>1 else 0
 	if game.online.active:
-		var local_actions: Array=["help","closehelp","sound","input","overview","feedback","rematch"]
+		var local_actions: Array=["help","closehelp","sound","input","overview","feedback","rematch","donate"]
 		var turn_actions: Array=["shotstyle","club","selectclub","spin","continue","breakfast","next","free"]
 		if not parts[0] in local_actions:
 			if not parts[0] in turn_actions or not game.can_control_turn(): return
-	if parts[0]!="golfer": reset_golfer_picks()
+	if parts[0] != "golfer": reset_golfer_picks()
+	if parts[0] not in ["players","mode","holes","nine","trio","slot","golfer","input","tees","sound","remote"]:
+		menu_focus = ""
 	match parts[0]:
 		"tour", "tour_stop", "tour_play", "tour_watch", "tour_retry", "tour_next", "tour_recap":
 			tour_ui.action(parts[0], value)
 		"courses", "course", "coursetees", "choosecourse", "closecourses":
 			course_picker.action(parts[0], value)
+		"home", "setup", "golfers": clubhouse.show_page(action)
+		"cancelname": game.state = "menu"
+		"donate":
+			donation_message = Donations.open_checkout(game)
+			get_tree().create_timer(3.5).timeout.connect(func(): donation_message = "")
 		"feedback": game.player_feedback.open_form()
 		"settings":
 			if game.state=="menu": game.settings_open=true

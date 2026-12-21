@@ -36,6 +36,7 @@ func run() -> void:
 	game.leaderboard_path=OS.get_cache_dir().path_join("breakfast-golfer-visual-records.json")
 	root.add_child(game)
 	game.records_enabled=false; game.set_process(false); game.set_physics_process(false)
+	await click_action("golfers")
 	await click_action("players:4")
 	for golfer in range(Main.Data.BENGAL):
 		await click_action("golfer:%d"%golfer)
@@ -51,6 +52,7 @@ func run() -> void:
 	await click_action("golfer:2"); await click_action("slot:1"); await click_action("golfer:5")
 	await click_action("slot:0"); await capture("menu")
 	check(game.roster[0]==2 and game.roster[1]==5,"each player retains their golfer")
+	await click_action("home")
 	await click_action("play")
 	for tag in ["RORY","BREAD","BALL","THYME"]:
 		game.name_entry_value=tag; await key(KEY_ENTER)
@@ -69,7 +71,8 @@ func run() -> void:
 	game._prepare_turn(); check(game.pressure_reason()=="BIRDIE PUTT","pressure visible before putting")
 	await key(KEY_SPACE); game._process(0.4); await capture("pressure")
 	game.cancel_swing_input(); game.return_to_menu()
-	await click_action("slot:0"); await click_action("golfer:4"); await click_action("practice")
+	await click_action("golfers"); await click_action("slot:0"); await click_action("golfer:4")
+	await click_action("home"); await click_action("practice")
 	await click_action("station:1"); await key(KEY_SPACE); game._process(0.4); await capture("touch")
 	check(game.active_golfer()==4 and game.pressure_reason()=="","practice keeps selected short-game specialist")
 	print("GOLFER_STATS_VISUAL_QA: %d failures"%failures)

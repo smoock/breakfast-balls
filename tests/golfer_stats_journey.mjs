@@ -1,5 +1,6 @@
 // Browser inputs exercise selection and live rated shots; snapshots are read-only.
 import assert from 'node:assert/strict';
+import { pressMenu } from './menu_actions.mjs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -49,22 +50,25 @@ try {
   await page.locator('#online-close').click();
   await page.getByRole('button', { name: /play.*(browser|golf)|tee off|let.s play|enter.*clubhouse/i }).first().click();
   await phase('menu');
-  await clickGame(180, 307); // Two golfers.
-  await clickGame(950, 262); // Rory for P1.
+  await pressMenu(page, 'golfers');
+  await pressMenu(page, 'players:2'); // Two golfers.
+  await pressMenu(page, 'golfer:2'); // Rory for P1.
   await wait(() => window.__breakfastBallsState?.golfer === 2);
-  await clickGame(884, 207); // P2.
-  await clickGame(774, 447); // Bready.
+  await pressMenu(page, 'slot:1'); // P2.
+  await pressMenu(page, 'golfer:5'); // Bready.
   await wait(() => window.__breakfastBallsState?.golfer === 5);
-  await clickGame(760, 207); // P1 again.
+  await pressMenu(page, 'slot:0'); // P1 again.
   await wait(() => window.__breakfastBallsState?.golfer === 2);
   assert.deepEqual((await state()).golfer_ratings, profiles[2].ratings);
   await page.locator('#canvas').screenshot({ path: fileURLToPath(new URL('browser-menu.png', output)) });
   // Pin Challenge exercises real turns without submitting public club records.
+  await pressMenu(page, 'home');
   if (live) {
-    await clickGame(371, 392);
+    await pressMenu(page, 'setup');
+    await pressMenu(page, 'mode:2');
     await wait(() => window.__breakfastBallsState?.mode === 2);
   }
-  await clickGame(240, 602);
+  await pressMenu(page, 'play');
   await phase('name_entry');
   await page.keyboard.type('RORY'); await page.keyboard.press('Enter');
   await page.keyboard.type('BREAD'); await page.keyboard.press('Enter');

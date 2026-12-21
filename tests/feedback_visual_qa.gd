@@ -59,9 +59,10 @@ func run() -> void:
 	check(not game.settings_open and game.input_style==1 and game.tees==1,"Done retains settings")
 	await click_action("settings"); await key(KEY_ESCAPE)
 	check(not game.settings_open and game.state=="menu","Escape closes settings")
-	await click_action("mode:2"); await click_action("settings"); await capture("settings-challenge")
+	await click_action("setup"); await click_action("mode:2"); await click_action("home")
+	await click_action("settings"); await capture("settings-challenge")
 	check(not game.hud.buttons.any(func(entry): return entry[1].begins_with("tees:")),"challenge uses locked tees")
-	await click_action("closesettings"); await click_action("mode:0")
+	await click_action("closesettings"); await click_action("setup"); await click_action("mode:0"); await click_action("home")
 	game.input_style=0
 	await click_action("help"); await capture("help-keyboard")
 	await click_action("input:1"); await capture("help-trackpad")

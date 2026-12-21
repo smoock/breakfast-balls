@@ -137,17 +137,19 @@ async function journey(browser, mobile) {
     await capture('clubhouse');
     if (!mobile) {
       // Build a non-default two-player Skins round on different tees.
-      const box = await canvas.boundingBox();
-      const click = (x, y) => page.mouse.click(box.x + x * box.width / 1280, box.y + y * box.height / 800);
-      await click(1069, 89);
+      await press('courses');
       await expect({ course_preview: 0 });
-      await click(320, 255);
+      await press('course:1');
       await expect({ course_preview: 1 });
-      await click(990, 611);
-      await click(850, 699);
+      await press('coursetees:1');
+      await press('choosecourse');
       await expect({ course_index: 1, tees: 1 });
-      await click(240, 385);
-      await click(955, 305);
+      await press('setup');
+      await press('mode:1');
+      await press('golfers');
+      await press('golfer:2');
+      await press('setup');
+      await press('home');
       await expect({ golfer: 2, mode: 1, player_count: 2 });
     }
     const home = await snapshot();

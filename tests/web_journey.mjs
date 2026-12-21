@@ -1,5 +1,6 @@
 // Real browser inputs against the exported game; snapshots are observation only.
 import assert from 'node:assert/strict';
+import { pressMenu } from './menu_actions.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -72,7 +73,7 @@ try {
   await waitFor(() => window.__breakfastBallsState?.donate_visible, 'donation available in clubhouse');
   await captureClubhouse('web-clubhouse.png');
   const homeCheckoutPromise = page.waitForEvent('popup');
-  await clickGame(380, 773);
+  await pressMenu(page, 'donate');
   const homeCheckout = await homeCheckoutPromise;
   await homeCheckout.waitForURL('https://donate.stripe.com/3cI00i4Tp9umac5fI32VG00');
   await homeCheckout.close();
@@ -88,8 +89,9 @@ try {
 
   const secretOption = page.locator('#online-golfer option[value="8"]');
   assert.equal(await secretOption.count(), 0);
-  for (const [x, y, golfer] of [[774,447,5], [595,300,0], [955,447,6], [595,300,0], [774,447,8]]) {
-    await clickGame(x, y);
+  await pressMenu(page, 'golfers');
+  for (const [pick, golfer] of [[5,5], [0,0], [6,6], [0,0], [5,8]]) {
+    await pressMenu(page, `golfer:${pick}`);
     await page.waitForFunction(id => window.__breakfastBallsState.golfer === id, golfer);
   }
   assert.equal(await secretOption.textContent(), 'Bengal Benedict');
@@ -97,7 +99,8 @@ try {
   await captureClubhouse('web-unlocked.png');
 
   // An immediate reload must preserve both the unlock and swing guidance.
-  await clickGame(370, 670);
+  await pressMenu(page, 'home');
+  await pressMenu(page, 'settings');
   await waitFor(() => window.__breakfastBallsState?.settings_open, 'open browser settings');
   await waitFor(() => window.__breakfastBallsState?.donate_visible === false, 'settings hides home donation');
   await clickGame(755, 238);
@@ -108,13 +111,15 @@ try {
   assert.equal(await secretOption.count(), 1, 'online picker remembers Bengal before the engine starts');
   await launch();
   assert.equal(await secretOption.count(), 1, 'loading game preferences does not duplicate the option');
-  await clickGame(704, 92);
+  await pressMenu(page, 'golfers');
+  await pressMenu(page, 'golfer:8');
   await waitFor(() => window.__breakfastBallsState?.golfer === 8, 'secret golfer is selectable after reload');
   assert.equal((await snapshot()).input_style, 1, 'browser preference survives reload');
   checks.push('browser preference survives reload');
 
   // Repeatable short-game scenes reached through the visible clubhouse button.
-  await clickGame(232, 710);
+  await pressMenu(page, 'home');
+  await pressMenu(page, 'practice');
   await state('aim', 'practice entered through the menu');
   assert.equal((await snapshot()).golfer, 8);
   await page.screenshot({ path: artifactPath('web-bengal-practice.png') });
@@ -187,31 +192,34 @@ try {
   await leaveRound();
 
   // Confirm each player keeps their golfer when switching tabs.
-  await clickGame(185, 305);
+  await pressMenu(page, 'golfers');
+  await pressMenu(page, 'players:2');
   await waitFor(() => window.__breakfastBallsState?.player_count === 2, 'show both player tabs');
-  await clickGame(955, 305);
+  await pressMenu(page, 'golfer:2');
   await waitFor(() => window.__breakfastBallsState?.golfer === 2, 'choose Rory for player one');
-  await clickGame(884, 207);
+  await pressMenu(page, 'slot:1');
   await waitFor(() => window.__breakfastBallsState?.golfer === 1, 'switch to player two');
-  await clickGame(774, 447);
+  await pressMenu(page, 'golfer:5');
   await waitFor(() => window.__breakfastBallsState?.golfer === 5, 'choose Bready for player two');
-  await clickGame(760, 207);
+  await pressMenu(page, 'slot:0');
   await waitFor(() => window.__breakfastBallsState?.golfer === 2, 'player one keeps Rory');
-  await clickGame(884, 207);
+  await pressMenu(page, 'slot:1');
   await waitFor(() => window.__breakfastBallsState?.golfer === 5, 'player two keeps Bready');
   await captureClubhouse('web-golfers.png');
-  await clickGame(96, 305);
+  await pressMenu(page, 'players:1');
   await waitFor(() => window.__breakfastBallsState?.player_count === 1 && window.__breakfastBallsState.golfer === 2,
     'return to a solo round with player one');
-  await clickGame(240, 487);
+  await pressMenu(page, 'home');
+  await pressMenu(page, 'setup');
+  await pressMenu(page, 'holes:9');
   await waitFor(() => window.__breakfastBallsState?.round_length === 9, 'choose nine holes');
-  await clickGame(317, 549);
+  await pressMenu(page, 'nine:1');
   await waitFor(() => window.__breakfastBallsState?.nine_side === 1, 'choose the back nine');
-  await clickGame(112, 487);
+  await pressMenu(page, 'holes:3');
   await waitFor(() => window.__breakfastBallsState?.round_length === 3, 'return to three holes');
 
   // Original round journey, including scorecard and opening-shot Breakfast Ball.
-  await clickGame(317, 549);
+  await pressMenu(page, 'trio:1');
   await waitFor(() => window.__breakfastBallsState?.amen_corner, 'choose Amen Corner');
   await key('Enter'); await state('name_entry', 'start normal round');
   await key('Enter'); await state('aim', 'confirm player name');
@@ -232,9 +240,10 @@ try {
   await leaveRound();
 
   // Finish the entire three-pin mode through player inputs, not state injection.
-  await clickGame(185, 305);
+  await pressMenu(page, 'setup');
+  await pressMenu(page, 'players:2');
   await waitFor(() => window.__breakfastBallsState?.player_count === 2, 'select two-player hot-seat play');
-  await clickGame(370, 390);
+  await pressMenu(page, 'mode:2');
   await waitFor(() => window.__breakfastBallsState?.mode === 2, 'select Pin Challenge');
   await key('Enter'); await state('name_entry');
   await key('Enter');

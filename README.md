@@ -8,7 +8,13 @@ Download the [Mac and Windows playtest builds](https://github.com/smoock/breakfa
 
 ## Play
 
-Open `project.godot` in Godot and press **F5**. Choose **Change course** in the clubhouse. Select a course, preview the routing, pick a tee set and press **Select course**. On a keyboard use ↑ and ↓ to browse, ← and → for tees, Enter to confirm or Esc to cancel.
+Open `project.godot` in Godot and press **F5**. The clubhouse shows the current course, round and golfers. Choose **Play round** or press **Enter** to sign the scorecard. To change something, select its row. On desktop, Tab or the arrow keys move between controls, Enter selects the highlighted control and Esc goes back.
+
+- **Course** opens the routing preview and tee choices. Use ↑ and ↓ to browse, ← and → to change tees, Enter to confirm or Esc to cancel.
+- **Round setup** changes the player count, game and number of holes. Start from here or go back to the clubhouse with your choices saved for this round.
+- **The player row** opens the roster. Pick a player slot to change its golfer and see their skills and carry distances.
+
+**Personal Tour** and **Practice** open directly from the clubhouse. Use **Leaderboard** (shown as **Records** on narrow screens) for club records.
 
 | Course | Longer tees | Shorter tees | Featured three |
 | --- | ---: | ---: | --- |
@@ -19,9 +25,9 @@ Open `project.godot` in Godot and press **F5**. Choose **Change course** in the 
 | TPC Sawgrass (Stadium) | The Players · 7,352 yd | Blue · 6,670 yd | 16–18 |
 | Pinehurst No. 2 | Blue · 6,961 yd | White · 6,307 yd | 16–18 |
 
-Choose 1–4 golfers for Stroke Play or Skins. Play **Random 3**, the course's featured three, the front or back nine, or a full 18. On phones, open **Set up round** for these choices. Online, the host chooses the course and tees. Short-game practice uses a central cup on Augusta’s 14th hole and restores the selected course when you leave.
+Choose 1–4 golfers for Stroke Play or 2–4 for Skins. Play **Random 3**, the course's featured three, the front or back nine, or a full 18. Online, the host chooses the course and tees. Short-game practice uses a central cup on Augusta’s 14th hole and restores the selected course when you leave.
 
-The clubhouse **Settings** menu contains tees, swing-input guidance, sound, Parsec remote play and guest timing. Close it with Done or Escape; closing the Parsec card returns to Settings. Practice stays directly accessible on the home screen.
+Use **Settings** for sound and tees. Desktop players can also change swing guidance, and the native desktop build includes Parsec remote play and guest timing. Close Settings with Done or Escape.
 
 For free remote play, open **Settings → Parsec remote play** from the clubhouse. The setup card can open Parsec and explains the host flow: enable Hosting, share the computer link, accept each guest, and grant keyboard and mouse permission. Return to the game, choose a player count, and enable **Guest timing** in Settings. Player 1 is the host and remains unadjusted. Before the round, each guest completes three one-way meter passes; the median measured delay corrects that player's clubface evaluation while leaving the visible meter, its speed, and the swing mechanic unchanged.
 
@@ -75,7 +81,7 @@ Choose a play style with five ratings, each from 1–10 (higher is better). The 
 <details>
 <summary>Secret menu · How to unlock the ninth golfer</summary>
 
-Make an egg-and-thyme sandwich in the clubhouse. On a phone, open **Set up round → Choose golfers**. For a single player slot, pick **Bready Couples → Ernie Eggs → Justin Thyme → Ernie Eggs → Bready Couples**. There's no time limit.
+Make an egg-and-thyme sandwich in the clubhouse. Select the player row or open **Round setup → Choose golfers**. For a single player slot, pick **Bready Couples → Ernie Eggs → Justin Thyme → Ernie Eggs → Bready Couples**. There's no time limit.
 
 The final pick selects **Bengal Benedict**, a tiger with 10/10 in Power, Accuracy, Touch, Putting and Composure. The unlock stays on this device or browser profile, including the browser's private-room picker. Other players can see Bengal in a room without unlocking him themselves.
 
@@ -99,7 +105,7 @@ Wedges (PW, GW, SW, LW) now offer **Full / Pitch / Chip** buttons; **X** cycles 
 
 Putter range, live estimated roll, travel and cup distance use feet. The full-stroke scale stays fixed during flight and on the result, then updates for the next lie. Airborne shots use yards for both carry and cup distance. Wedges show a lie-adjusted carry estimate while charging. Results report carry and rollout separately (putts report roll), plus the clubface and starting direction. Carry estimates are level-ground baselines; slope, wind, lateral break, hazards, spin and impacts can change the actual shot.
 
-**Short-game practice** uses three fixed shots in calm conditions on the fourteenth. Choose a station with **1 / 2 / 3** or **More** on a phone. Press **R** to retry immediately, even in flight. From a result, choose Retry or press Enter to keep your club, shot type, spin, aim and power mark. Escape → End round restores the previous round setup.
+**Practice** uses three fixed shots in calm conditions on the fourteenth. Choose a station with **1 / 2 / 3** or **More** on a phone. Press **R** to retry immediately, even in flight. From a result, choose Retry or press Enter to keep your club, shot type, spin, aim and power mark. Escape → End round restores the previous round setup.
 
 | Station | Bronze | Silver | Gold |
 | --- | --- | --- | --- |
@@ -109,7 +115,7 @@ Putter range, live estimated roll, travel and cup distance use feet. The full-st
 
 Medals use final distance from the cup. Earn medals on consecutive attempts to build a streak across stations. A miss or penalty breaks the streak. Best distances and longest streak stay on this device in `user://practice_drills.json`. Practice never changes round scores or shared club records.
 
-Use **Change course** or **Settings** to select tees. Championship and Club correspond to the longer and shorter cards listed above. Each tee set follows its published card. Augusta’s Member tees move forward on all 18 holes and some have different lines into the fairway. Tee turf, markers, lies and the yardage book move together. A hole's card distance follows its line of play, so a direct shot to a particular flag can be shorter or longer. Pin Challenge always uses the longer tees.
+Use the **Course** row to select tees. Championship and Club correspond to the longer and shorter cards listed above. Each tee set follows its published card. Augusta’s Member tees move forward on all 18 holes and some have different lines into the fairway. Tee turf, markers, lies and the yardage book move together. A hole's card distance follows its line of play, so a direct shot to a particular flag can be shorter or longer. Pin Challenge always uses the longer tees.
 
 The leaderboard is a shared club record book across browsers, native clients, and online rooms. Each course and tee set has a separate book. New eligible records sync to permanent server storage. Offline clients retain pending submissions and retry, while the leaderboard labels cached results. Existing browser-only personal history is retained locally rather than automatically imported. Player names accept **1–5 letters**. See [LEADERBOARD.md](LEADERBOARD.md) for storage, validation, and test details.
 
@@ -123,7 +129,7 @@ Verification: `tests/feedback_tests.gd` covers saved guidance, both swing inputs
 
 In Stroke Play and Skins, each golfer may retry their first tee shot of the round once. After the ball settles (and after any replay), choose **PLAY IT** / Enter to keep it, or **BREAKFAST BALL** / B to return to the tee. The retry clears that shot and any water/OB penalty, keeps the same golfer and wind, and plays an egg-crack sound with a fresh-start message. The offer expires when you keep the shot; it cannot be saved for a later hole. The HUD marks **BREAKFAST BALL USED**, and the scorecard marks that golfer with an asterisk. Using a Breakfast Ball makes that golfer's round ineligible for club records. Opening-shot records are saved only after choosing to keep the shot, so discarded drives and aces never enter the record book.
 
-Choose **Pin Challenge** in the clubhouse for the closest-to-pin Diner Special. Each golfer takes one shot at each of three pins in the same wind as their opponents. Augusta uses holes 6, 12 and 16. St Andrews has only two par threes, so its challenge plays 8, 11 and a second pin on 8. See [all pin routes](references/courses.md). There are no mulligans or follow-up putts. A hole-out earns 100 points. Otherwise, finish on the green to earn `max(0, 100 - ceil(distance in feet))`, capped at 99; distance is measured at rest to the nearest tenth of a foot. Missed greens, water, and OB earn zero. The scorecard shows distance and points for each attempt. Highest total out of 300 wins; tied leaders share the win. Solo play shows your total, and **Another Serving** starts a fresh challenge with the same players. Challenge results do not affect the normal golf record book.
+Choose **Round setup → Pin Challenge** in the clubhouse for the closest-to-pin Diner Special. Each golfer takes one shot at each of three pins in the same wind as their opponents. Augusta uses holes 6, 12 and 16. St Andrews has only two par threes, so its challenge plays 8, 11 and a second pin on 8. See [all pin routes](references/courses.md). There are no mulligans or follow-up putts. A hole-out earns 100 points. Otherwise, finish on the green to earn `max(0, 100 - ceil(distance in feet))`, capped at 99; distance is measured at rest to the nearest tenth of a foot. Missed greens, water, and OB earn zero. The scorecard shows distance and points for each attempt. Highest total out of 300 wins; tied leaders share the win. Solo play shows your total, and **Another Serving** starts a fresh challenge with the same players. Challenge results do not affect the normal golf record book.
 
 Run feature checks with `godot --headless --path . --script res://tests/breakfast_challenge_tests.gd`. They cover opening-shot decisions, penalties, record handling, replay return, and a full four-player challenge using ball physics. For rendered menu/result/scorecard checks, run `godot --path . --script res://tests/feature_visual_qa.gd`; screenshots are written to `/tmp/breakfast-*.png`. These checks supplement human playtesting of swing feel.
 

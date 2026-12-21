@@ -105,7 +105,7 @@ func _status() -> String:
 	if tour.progress.medal(tour.stop.id): return "Replay as often as you like. Your best stays."
 	return "Earn bronze or better to unlock the next stop." if tour.index < Stops.STOPS.size() - 1 else "Earn bronze or better to finish the season."
 
-func _medallion(at: Vector2, level: int, radius: float) -> void:
+func medallion(at: Vector2, level: int, radius: float) -> void:
 	var face: Color = MEDALS[level - 1]
 	for side in [-1, 1]:
 		var ribbon := PackedVector2Array()
@@ -116,20 +116,11 @@ func _medallion(at: Vector2, level: int, radius: float) -> void:
 	hud.draw_arc(at, radius * 0.78, 0, TAU, 40, face.darkened(0.35), 1.5, true)
 	hud.glint(at, radius * 0.59, INK)
 
-func entry() -> void:
-	if game.bengal_unlocked:
-		hud.button(Rect2(539, 19, 335, 47), "Personal Tour   ·   12 stops   →", "tour")
-		return
-	var box := Rect2(619, 34, 254, 106)
-	var hover := box.has_point(hud.get_local_mouse_position())
-	hud.plate(box, INK if hover else DEEP, 25, CREAM if hover else BRASS, 4)
-	_medallion(Vector2(653, 81), 3, 19)
-	var remaining := _medal_counts()[0]
-	hud.text(Vector2(687, 63), "SOLO   ·   12 STOPS", 12, MUTED, hud.bold)
-	hud.text(Vector2(686, 98), "Personal Tour", 27, CREAM, hud.display_font)
-	var caption := "Start season  →" if remaining == Stops.STOPS.size() and tour.progress.checkpoint.is_empty() else "%d / 12 complete  →" % (Stops.STOPS.size() - remaining)
-	hud.text(Vector2(687, 122), caption, 14, GOLD, hud.bold)
-	hud.buttons.append([box, "tour"])
+func entry_caption() -> String:
+	if not tour.progress.checkpoint.is_empty(): return "Resume stop"
+	var total := Stops.STOPS.size()
+	var complete := total - _medal_counts()[0]
+	return "%d solo stops" % total if not complete else "%d/%d complete" % [complete, total]
 
 func _route_row(i: int) -> void:
 	var stop: Dictionary = Stops.STOPS[i]
@@ -152,7 +143,7 @@ func _route_row(i: int) -> void:
 	if _resume(stop): detail = "In progress"
 	if medal: detail = Stops.MEDALS[medal - 1] + "  ·  " + detail
 	hud.text(Vector2(x + 50, y + 44), detail, 12, INK if selected else MUTED)
-	if medal: _medallion(Vector2(x + 257, y + 25), medal, 13)
+	if medal: medallion(Vector2(x + 257, y + 25), medal, 13)
 	hud.buttons.append([rect, "tour_stop:%d" % i])
 
 func _goals(at: Vector2) -> void:
@@ -160,7 +151,7 @@ func _goals(at: Vector2) -> void:
 	for i in 3:
 		var rect := Rect2(at + Vector2(i * 145, 0), Vector2(138, 99))
 		hud.panel(rect, INK, 16)
-		_medallion(rect.position + Vector2(69, 20), i + 1, 12)
+		medallion(rect.position + Vector2(69, 20), i + 1, 12)
 		hud.center(Rect2(rect.position + Vector2(0, 40), Vector2(138, 24)), Stops.MEDALS[i], 14, MEDALS[i], hud.bold)
 		hud.center(Rect2(rect.position + Vector2(0, 64), Vector2(138, 24)), Stops.format_score(stop, stop.goals[i]), 16, CREAM, hud.bold)
 
@@ -204,7 +195,7 @@ func overview() -> void:
 func result() -> void:
 	hud.draw_rect(Rect2(0, 0, 1280, 800), Color(DEEP, 0.45))
 	hud.plate(Rect2(335, 205, 610, 429), DEEP, 28, BRASS, 6)
-	if tour.medal: _medallion(Vector2(640, 178), tour.medal, 46)
+	if tour.medal: medallion(Vector2(640, 178), tour.medal, 46)
 	else: hud.draw_texture_rect(hud.mascot, Rect2(591, 134, 98, 98), false)
 	hud.glint(Vector2(562, 188), 12, GOLD)
 	hud.glint(Vector2(718, 164), 9, CREAM)
@@ -242,7 +233,7 @@ func recap() -> void:
 	hud.center(Rect2(320, 104, 640, 54), "Season complete!", 48, CREAM, hud.display_font)
 	for i in 3:
 		var x := 301 + i * 256
-		_medallion(Vector2(x, 215), i + 1, 23)
+		medallion(Vector2(x, 215), i + 1, 23)
 		hud.text(Vector2(x + 40, 226), "%d  %s" % [counts[i + 1], Stops.MEDALS[i]], 22, MEDALS[i], hud.bold)
 	hud.plate(Rect2(192, 277, 896, 298), CREAM, 23, BRASS, 3)
 	hud.draw_line(Vector2(640, 299), Vector2(640, 553), Color("ccd0b6"), 2)
@@ -250,7 +241,7 @@ func recap() -> void:
 		var stop: Dictionary = Stops.STOPS[i]
 		var x := 219 + 447 * floori(i / 6.0)
 		var y := 318 + 44 * (i % 6)
-		_medallion(Vector2(x + 11, y - 8), tour.progress.medal(stop.id), 11)
+		medallion(Vector2(x + 11, y - 8), tour.progress.medal(stop.id), 11)
 		hud.text(Vector2(x + 37, y), "%02d   %s" % [i + 1, stop.title], 16, INK, hud.bold)
 		hud.draw_string(hud.font, Vector2(x + 244, y), Stops.format_score(stop, tour.progress.best(stop.id)), HORIZONTAL_ALIGNMENT_RIGHT, 145, 16, INK)
 	hud.center(Rect2(190, 591, 900, 42), _recap_line() if tour.progress.saved else UNSAVED, 18, GOLD, hud.bold)

@@ -94,7 +94,15 @@ try {
   page.setDefaultTimeout(30000);
   await expectField('mobile_layout', true);
   await screenshot('clubhouse');
+  await touch('touchStart', [await target('play')]);
+  await touch('touchCancel');
+  await tap('settings');
+  await target('closesettings');
+  await tap('closesettings');
+  await target('practice');
+  console.log('PASS a cancelled tap does not start a round and settings returns to the clubhouse');
   await tap('setup');
+  await target('players:1');
   await tap('golfers');
   for (const golfer of [1, 2, 3, 4, 5, 6, 7, 0]) {
     await tap(`golfer:${golfer}`);
@@ -105,17 +113,27 @@ try {
   await tap('home');
   await target('play');
   console.log('PASS select all eight golfers from the phone clubhouse');
-  await rotate(667, 375);
-  const menuBox = await canvas.boundingBox();
-  const menuPoint = fraction => ({ x: menuBox.x + menuBox.width * 0.25, y: menuBox.y + menuBox.height * fraction });
-  await touch('touchStart', [menuPoint(0.7)]);
-  for (const fraction of [0.63, 0.56, 0.49, 0.42, 0.35, 0.28, 0.21]) {
-    await touch('touchMove', [menuPoint(fraction)]);
+  // All home actions stay visible after rotation, even on a short screen.
+  for (const [width, height] of [[320,568], [568,320], [667,375]]) {
+    await rotate(width, height);
+    await page.waitForFunction(w => window.__breakfastBallsState.hud_size[0] === w, width);
+    for (const action of ['courses','setup','golfers','play','tour','practice','help','leaderboard','settings','feedback','donate']) {
+      const button = await target(action);
+      assert(Math.min(button.width,button.height) >= 44, action + ' has a 44px hit area');
+    }
+    await tap('setup');
+    await target('players:1');
+    for (const action of ['golfers','players:4','mode:2','holes:9','trio:1','home','play']) {
+      assert((await target(action)).height >= 44, action + ' fits the setup sheet at ' + width);
+    }
+    await tap('home');
+    await target('practice');
   }
-  await touch('touchEnd');
-  // The menu keeps scrolling after a flick. Wait for the footer row to come
-  // into view before using the published coordinates of the records button.
-  await page.waitForFunction(() => window.__breakfastBallsState.touch_targets.feedback?.[3] >= 44);
+  await tap('golfers');
+  await tap('golfer:2');
+  await expectField('golfer', 2);
+  await tap('home');
+  console.log('PASS small phones show home and setup actions without scrolling, direct golfer editing returns home');
   await tap('leaderboard');
   await expectField('state', 'leaderboard');
   await tap('closeleaderboard');
@@ -176,7 +194,7 @@ try {
   await checkDock();
   await rotate(360, 640);
   await checkDock();
-  console.log('PASS swipe clubhouse to records, edit scorecard name, reach the tee, portrait controls fit');
+  console.log('PASS open clubhouse records, edit scorecard name, reach the tee, portrait controls fit');
 
   const tee = await snapshot();
   await tap('bag');

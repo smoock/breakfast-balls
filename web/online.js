@@ -5,6 +5,7 @@
   const storageKey = 'breakfast-balls-online-v1';
   const inviteCode = new URL(location.href).searchParams.get('room')?.toUpperCase();
   const invited = /^[A-Z0-9]{6}$/.test(inviteCode || '');
+  let joining = invited;
   const golfers = ['Ernie Eggs', 'Thotty Scheffler', 'Rory Whacklroy', 'Ballin Morikowa', 'Jon Rahmlette', 'Bready Couples', 'Justin Thyme', 'Bubba Waffles', 'Bengal Benedict'];
   const bengalId = 8;
   const bengalKey = 'breakfast-balls-bengal-v1';
@@ -116,7 +117,7 @@
   function render() {
     const joined = !!(credentials && room && !stopped);
     const playing = joined && room.status !== 'lobby';
-    $('online-title').textContent = playing ? 'Round details.' : joined ? 'Your group.' : invited ? 'Join your group.' : 'Meet on the first tee.';
+    $('online-title').textContent = playing ? 'Round details.' : joined ? 'Your group.' : invited ? 'Join your group' : 'Play online';
     $('online-setup').hidden = joined;
     $('online-lobby').hidden = !joined;
     $('online-resume-room').hidden = !(credentials && stopped);
@@ -128,6 +129,7 @@
       document.documentElement.dataset.online = String(playing);
       if (window.BreakfastLaunch?.state === 'playing') window.BreakfastLaunch.updateControls();
     }
+    $('online-host').disabled = $('online-guest').disabled = busy;
     $('online-create').disabled = busy;
     $('online-join').disabled = busy;
     if (!joined) return;
@@ -470,7 +472,7 @@
   function openDialog() {
     if (!$('online-dialog').open) $('online-dialog').showModal();
     render();
-    if (!room && $('online-code').value) $('online-name').focus();
+    if (!room && joining) $('online-name').focus({ preventScroll: true });
   }
 
   function roundOptions() {
@@ -549,13 +551,18 @@
     const id = Number($('online-golfer').value);
     const profile = golferProfiles[id];
     const panel = $('online-golfer-stats');
+    const expanded = panel.querySelector('details')?.open ?? !matchMedia('(max-width: 839px), (max-height: 640px)').matches;
     panel.replaceChildren();
     if (!profile) return;
     const heading = document.createElement('strong');
     heading.textContent = profile.archetype;
     const note = document.createElement('p');
     note.textContent = profile.notes.join(' ');
-    panel.append(portrait(id), heading, note);
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    details.open = expanded;
+    details.append(summary);
+    panel.append(portrait(id), heading, note, details);
     profile.ratings.forEach((rating, index) => {
       const row = document.createElement('div'); row.className = 'golfer-stat';
       const label = document.createElement('span'); label.textContent = statNames[index];
@@ -565,15 +572,25 @@
       const fill = document.createElement('span'); fill.style.width = `${rating * 10}%`; bar.append(fill);
       const value = document.createElement('span'); value.textContent = `${rating}/10`;
       const hint = document.createElement('small'); hint.textContent = statHints[index];
-      row.append(label, bar, value, hint); panel.append(row);
+      row.append(label, bar, value, hint); details.append(row);
     });
-    const legend = document.createElement('small');
     const total = profile.ratings.reduce((sum, rating) => sum + rating, 0);
-    const caption = justUnlocked ? 'Secret golfer unlocked!' : id === bengalId ? 'Secret golfer' : 'Higher is better';
-    legend.textContent = `${caption} · ${total} stat points`;
-    panel.append(legend);
+    const caption = justUnlocked ? 'Secret golfer unlocked!' : id === bengalId ? 'Secret golfer' : 'Golfer stats';
+    summary.textContent = `${caption} · ${total} points`;
   }
 
+  function chooseRoomAction(join) {
+    joining = join;
+    $('online-host').setAttribute('aria-pressed', String(!join));
+    $('online-guest').setAttribute('aria-pressed', String(join));
+    $('online-course-options').hidden = join;
+    $('online-code-options').hidden = !join;
+    message('');
+  }
+
+  $('online-host').addEventListener('click', () => chooseRoomAction(false));
+  $('online-guest').addEventListener('click', () => chooseRoomAction(true));
+  $('club-online').addEventListener('click', openDialog);
   $('play-online').addEventListener('click', openDialog);
   $('online-preview').addEventListener('click', () => showCourseMap($('online-course').value));
   $('online-room-preview').addEventListener('click', () => showCourseMap(room.config.course_id));
@@ -587,7 +604,7 @@
   });
   $('online-form').addEventListener('submit', (event) => {
     event.preventDefault();
-    enterRoom(invited || $('online-code').value ? 'join' : 'create');
+    enterRoom(joining ? 'join' : 'create');
   });
   $('online-join').addEventListener('click', () => enterRoom('join'));
   $('online-name').addEventListener('input', () => { $('online-name').value = $('online-name').value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5); });
@@ -632,12 +649,12 @@
   window.addEventListener('online', () => { if (!stopped) { failures = 0; schedule(0); } });
   window.addEventListener('offline', () => { connected = false; command({ type: 'lock' }); render(); });
 
+  chooseRoomAction(invited);
   if (invited) {
     $('online-code').value = inviteCode;
     $('online-dialog').classList.add('invited');
-    $('online-intro').textContent = 'Choose your name and golfer to join this private round.';
+    $('online-actions').hidden = true;
     $('online-code-label').textContent = 'Your room code';
-    $('online-course-options').hidden = true;
   }
   for (const storage of ['sessionStorage', 'localStorage']) {
     try {

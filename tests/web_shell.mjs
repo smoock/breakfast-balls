@@ -30,6 +30,19 @@ try {
   const bounds = await page.locator('#canvas').boundingBox();
   assert(Math.abs(bounds.width / bounds.height - 1.6) < 0.001);
   pass('one Play click starts real engine with exact 16:10 canvas');
+  await page.locator('#club-online').click();
+  assert(await page.locator('#online-dialog').isVisible());
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement.id === 'canvas');
+  pass('open a private room from the clubhouse and return to the same game');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__breakfastBallsState?.clubhouse_page === 'setup');
+  await page.locator('#club-online').waitFor({ state: 'hidden' });
+  await page.keyboard.press('Escape');
+  await page.locator('#club-online').waitFor({ state: 'visible' });
+  pass('keyboard opens Round setup and Escape brings back the home toolbar');
   await page.keyboard.press('Shift+Tab');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'controls');
   await page.getByRole('button', { name: 'Back to game' }).click();
@@ -53,7 +66,15 @@ try {
   assert(await mobile.getByText('Hold Swing to build power.', { exact: false }).isVisible());
   await mobile.getByRole('button', { name: 'Close controls' }).tap();
   await mobile.getByRole('button', { name: 'Play online with friends' }).tap();
+  await mobile.getByRole('button', { name: 'Join with code' }).tap();
   assert(await mobile.getByRole('button', { name: 'Join room' }).isVisible());
+  assert(await mobile.locator('#online-create').isHidden());
+  await mobile.locator('#online-code').fill('ABC234');
+  await mobile.locator('#online-golfer-stats summary').tap();
+  assert.equal(await mobile.getByRole('meter').count(), 5);
+  await mobile.locator('#online-host').tap();
+  assert(await mobile.locator('#online-create').isVisible());
+  assert(await mobile.locator('#online-code').isHidden());
   await mobile.getByRole('button', { name: 'Close online room' }).tap();
   pass('touch launcher offers swing help and access to the online lobby');
 

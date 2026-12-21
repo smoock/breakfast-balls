@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { pressMenu } from './menu_actions.mjs';
 import { mkdir } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { chromium } from 'playwright';
@@ -16,16 +17,15 @@ async function open(context) {
   await state(page,'menu'); await page.locator('#landing').waitFor({state:'hidden'}); return page;
 }
 const state=(page,s)=>page.waitForFunction(s=>window.__breakfastBallsState?.state===s,s,{timeout:90000});
-async function click(page,x,y) { const b=await page.locator('#canvas').boundingBox(); await page.mouse.click(b.x+x*b.width/1280,b.y+y*b.height/800); }
 const snap=page=>page.evaluate(()=>window.__breakfastBallsState);
-async function board(page) { await click(page,237,669); await state(page,'leaderboard'); await page.waitForFunction(()=>window.__breakfastBallsState?.records_status?.startsWith('Shared across')); }
+async function board(page) { await pressMenu(page,'leaderboard'); await state(page,'leaderboard'); await page.waitForFunction(()=>window.__breakfastBallsState?.records_status?.startsWith('Shared across')); }
 async function choose(page,index) {
   await page.keyboard.press('Escape'); await state(page,'menu');
-  await click(page,1120,70);
+  await pressMenu(page,'courses');
   await page.waitForFunction(()=>window.__breakfastBallsState?.course_preview>=0);
-  await click(page,280,171+index*84);
+  await pressMenu(page,`course:${index}`);
   await page.waitForFunction(id=>window.__breakfastBallsState?.course_preview===id,index);
-  await click(page,850,698);
+  await pressMenu(page,'choosecourse');
   await page.waitForFunction(id=>window.__breakfastBallsState?.course_id===id && window.__breakfastBallsState.course_preview===-1,courses[index].id);
 }
 try {
@@ -43,7 +43,7 @@ try {
  await first.screenshot({path:'test-results/leaderboard-shared-championship.png'});
  const second=await open(b); await board(second);
  assert.deepEqual((await snap(first)).shared_records,(await snap(second)).shared_records);
- await click(second,758,252);
+ await pressMenu(second,'recordtees:1');
  await second.screenshot({path:'test-results/leaderboard-shared-club.png'});
  console.log('PASS independent browsers display the same shared records and tee books');
  for (let i=1;i<courses.length;i++) {
@@ -61,14 +61,14 @@ try {
  await second.screenshot({path:'test-results/leaderboard-course.png'});
  console.log('PASS each selected course has an independent championship and club book');
  await first.keyboard.press('Escape'); await state(first,'menu');
- await click(first,235,602); await state(first,'name_entry');
+ await pressMenu(first,'play'); await state(first,'name_entry');
  for(let i=0;i<5;i++)await first.keyboard.press('Backspace');
  await first.keyboard.press('Enter');
  assert.equal((await snap(first)).state,'name_entry');
  await first.keyboard.type('Jo');
  await first.waitForFunction(()=>window.__breakfastBallsState?.name_entry_value==='JO');
  await first.screenshot({path:'test-results/leaderboard-short-name.png'});
- await click(first,640,532); await state(first,'aim');
+ await pressMenu(first,'confirmname'); await state(first,'aim');
  assert.equal((await snap(first)).player_tags[0],'JO');
  await first.keyboard.press('Tab'); await state(first,'scorecard');
  await first.screenshot({path:'test-results/leaderboard-short-name-scorecard.png'});
@@ -76,11 +76,11 @@ try {
  // Explicit service-unavailable response exercises cached UI without browser network errors.
  await choose(second,2);
  await second.route('**/api/leaderboard',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({error:'offline'})}));
- await click(second,237,669); await state(second,'leaderboard');
+ await pressMenu(second,'leaderboard'); await state(second,'leaderboard');
  await second.waitForFunction(()=>window.__breakfastBallsState?.records_status?.startsWith('Offline'));
  assert.equal((await snap(second)).shared_records.championship.longest_drive.value,323);
  await choose(second,0);
- await click(second,237,669); await state(second,'leaderboard');
+ await pressMenu(second,'leaderboard'); await state(second,'leaderboard');
  await second.waitForFunction(()=>window.__breakfastBallsState?.records_status?.startsWith('Offline'));
  assert.equal((await snap(second)).shared_records.championship.longest_drive.value,321);
  await second.screenshot({path:'test-results/leaderboard-offline.png'});

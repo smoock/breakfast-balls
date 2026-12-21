@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { pressMenu } from './menu_actions.mjs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -41,18 +42,18 @@ try {
   await page.waitForFunction(() => window.__breakfastBallsState?.donate_visible === true);
   await page.screenshot({ path: fileURLToPath(new URL('web-live-home.png', output)) });
   console.log('PASS public HTTPS build launches');
-  const box = await page.locator('#canvas').boundingBox();
-  const click = (x, y) => page.mouse.click(box.x + x * box.width / 1280, box.y + y * box.height / 800);
   const secret = page.locator('#online-golfer option[value="8"]');
   assert.equal(await secret.count(), 0);
-  for (const [x, y, id] of [[774, 447, 5], [595, 300, 0], [955, 447, 6], [595, 300, 0], [774, 447, 8]]) {
-    await click(x, y);
+  await pressMenu(page, 'golfers');
+  for (const [pick, id] of [[5,5], [0,0], [6,6], [0,0], [5,8]]) {
+    await pressMenu(page, `golfer:${pick}`);
     await page.waitForFunction(expected => window.__breakfastBallsState.golfer === expected, id);
   }
   assert.equal(await secret.textContent(), 'Bengal Benedict');
   assert.deepEqual(await page.evaluate(() => window.__breakfastBallsState.golfer_ratings), [10, 10, 10, 10, 10]);
   console.log('PASS splash artwork, clubhouse selection and secret golfer unlock');
-  await click(232, 710);
+  await pressMenu(page, 'home');
+  await pressMenu(page, 'practice');
   await waitState('aim');
   assert.equal(await page.evaluate(() => window.__breakfastBallsState.golfer), 8);
   await page.waitForFunction(() => window.__breakfastBallsState?.donate_visible === false);

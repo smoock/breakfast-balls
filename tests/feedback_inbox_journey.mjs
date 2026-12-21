@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { pressMenu } from './menu_actions.mjs';
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { mkdir,writeFile } from 'node:fs/promises';
@@ -16,7 +17,7 @@ try {
   const player=await browser.newContext({viewport:{width:1440,height:1000}});const page=await player.newPage();page.on('pageerror',e=>errors.push(e.message));
   await page.goto(base);await page.locator('#play').click();await page.waitForFunction(()=>window.__breakfastBallsState?.state==='menu',null,{timeout:90000});
   const clickGame=async(x,y)=>{const box=await page.locator('#canvas').boundingBox();await page.mouse.click(box.x+x*box.width/1280,box.y+y*box.height/800);};
-  await clickGame(1150,763);await page.waitForFunction(()=>window.__breakfastBallsState?.feedback_visible===true);
+  await pressMenu(page,'feedback');await page.waitForFunction(()=>window.__breakfastBallsState?.feedback_visible===true);
   await page.screenshot({path:'test-results/player-feedback-form.png'});
   await page.keyboard.type('Putting aim feels too sensitive');await clickGame(600,310);await page.keyboard.type('Please reduce mouse putting sensitivity by fifteen percent. Keep keyboard controls unchanged.');
   await page.screenshot({path:'test-results/player-feedback-filled.png'});

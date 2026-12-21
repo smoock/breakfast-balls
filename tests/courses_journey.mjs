@@ -1,5 +1,6 @@
 // Exercise the exported Godot clubhouse and the first shot via real mouse/touch input.
 import assert from 'node:assert/strict';
+import { pressMenu } from './menu_actions.mjs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices } from 'playwright';
@@ -10,8 +11,6 @@ const output = new URL('../test-results/course-picker/', import.meta.url);
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || 'chromium' });
 const desktop = {
-  courses: [1069, 89], 'coursetees:1': [990, 611], choosecourse: [850, 699],
-  'trio:1': [316, 544], play: [240, 606], confirmname: [644, 523],
   map: [1140, 275], closemap: [640, 762],
 };
 const portrait = { width: 390, height: 844 };
@@ -58,11 +57,11 @@ async function journey(id, mobile) {
     if (mobile) {
       const { x, y } = await touchPoint(action);
       await page.touchscreen.tap(x, y);
-    } else {
-      const [x, y] = action.startsWith('course:') ? [320, 171 + Number(action.split(':')[1]) * 84] : desktop[action];
+    } else if (desktop[action]) {
+      const [x, y] = desktop[action];
       const box = await canvas.boundingBox();
       await page.mouse.click(box.x + x * box.width / 1280, box.y + y * box.height / 800);
-    }
+    } else await pressMenu(page, action);
   }
   async function rotate(viewport) {
     await page.setViewportSize(viewport);
@@ -121,10 +120,10 @@ async function journey(id, mobile) {
     }
     await press('choosecourse');
     await expect({ state: 'menu', course_index: index, course_id: id, course_preview: -1, tees: 1 });
-    if (mobile) await press('setup');
+    await press('setup');
     await press('trio:1');
     await expect({ amen_corner: true });
-    if (mobile) await press('home');
+    await press('home');
     await press('play');
     await expect({ state: 'name_entry' });
     await press('confirmname');

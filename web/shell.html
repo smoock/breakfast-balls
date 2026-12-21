@@ -146,6 +146,7 @@
       </div>
       <nav class="toolbar" aria-label="Game tools">
         <button class="text-button" id="resume" hidden>Back to game</button>
+        <button class="text-button" id="club-online" aria-haspopup="dialog" hidden>Play online</button>
         <button class="text-button" id="controls" aria-haspopup="dialog" hidden>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="1" y="5" width="22" height="14" rx="3"/>
@@ -257,7 +258,7 @@
   <dialog id="help" aria-labelledby="help-title">
     <div class="dialog-head"><div><div class="eyebrow">A quick warm-up</div><h2 id="help-title">Find your swing.</h2></div><button id="close-help" class="text-button close-button" aria-label="Close controls">Close</button></div>
     <div class="touch-help">
-      <p class="lead">Start with Short-game practice to try a few shots.</p>
+      <p class="lead">Choose Practice in the clubhouse to try a few shots.</p>
       <dl class="control-list">
         <div><dt>Aim</dt><dd>Swipe across the fairway, or tap the arrows to fine-tune your aim.</dd></div>
         <div><dt>Club</dt><dd>Tap your club to open the bag, then tap the club you want.</dd></div>
@@ -267,7 +268,7 @@
       </dl>
     </div>
     <div class="desktop-help">
-    <p class="lead">Click the game to give it keyboard focus. In a round, press Escape to pause. Start with Short-game practice in the clubhouse to get a feel for it.</p>
+    <p class="lead">Click the game for keyboard controls. Press Enter to play or use Tab to browse the clubhouse. Choose Practice to try a few shots. During a round, Escape pauses play.</p>
     <dl class="control-list">
       <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Aim, or drag across the course.</dd></div>
       <div><dt><kbd>Q</kbd> / <kbd>E</kbd></dt><dd>Change clubs. The mouse wheel works too.</dd></div>
@@ -285,10 +286,13 @@
     <p class="dialog-note">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · <a href="course-data.zip" download>Download course data (ODbL 1.0)</a></p>
   </dialog>
   <dialog id="online-dialog" aria-labelledby="online-title">
-    <div class="dialog-head"><div><div class="eyebrow">A foursome, wherever you are</div><h2 id="online-title">Meet on the first tee.</h2></div><button id="online-close" class="text-button close-button" aria-label="Close online room">Close</button></div>
+    <div class="dialog-head"><div><div class="eyebrow">Private room · 2–4 players</div><h2 id="online-title">Play online</h2></div><button id="online-close" class="text-button close-button" aria-label="Close online room">Close</button></div>
     <p id="online-message" class="online-message" role="status" aria-live="polite"></p>
     <div id="online-setup">
-      <p class="lead" id="online-intro">Create a private room or enter a friend's room code. Everyone plays their own shots and watches the round together.</p>
+      <div id="online-actions" role="group" aria-label="Room options">
+        <button type="button" id="online-host" aria-pressed="true" aria-controls="online-course-options">Create room</button>
+        <button type="button" id="online-guest" aria-pressed="false" aria-controls="online-code-options">Join with code</button>
+      </div>
       <button id="online-resume-room" class="text-button" hidden>Resume your room</button>
       <button id="online-reset" class="text-button" hidden>Forget saved seat</button>
       <form id="online-form">
@@ -296,13 +300,13 @@
           <div class="online-fields">
             <label>Your name <input id="online-name" name="name" maxlength="5" pattern="[A-Za-z]{1,5}" value="BIRDY" autocomplete="off" autocapitalize="characters" spellcheck="false" required aria-describedby="online-name-help"></label>
             <label>Your golfer <select id="online-golfer" name="golfer"><option value="0">Ernie Eggs</option><option value="1">Thotty Scheffler</option><option value="2">Rory Whacklroy</option><option value="3">Ballin Morikowa</option><option value="4">Jon Rahmlette</option><option value="5">Bready Couples</option><option value="6">Justin Thyme</option><option value="7">Bubba Waffles</option></select></label>
-            <span id="online-name-help">1–5 letters, shown on the scorecard.</span>
+            <span id="online-name-help">Scorecard name · 1–5 letters</span>
           </div>
           <section id="online-golfer-stats" aria-label="Selected golfer abilities" aria-live="polite"></section>
-          <label class="online-remember"><input type="checkbox" id="online-remember" checked> Remember my seat on this browser for 24 hours</label>
+          <label class="online-remember"><input type="checkbox" id="online-remember" checked> Remember my seat for 24 hours</label>
         </div>
         <div class="online-round">
-          <fieldset id="online-course-options"><legend>Create a room</legend><div class="online-fields">
+          <fieldset id="online-course-options"><legend class="sr-only">Round setup</legend><div class="online-fields">
             <label class="online-wide">Course <select id="online-course" aria-describedby="online-course-detail"></select></label>
             <div class="online-wide online-course-row">
               <small id="online-course-detail" aria-live="polite"></small>
@@ -314,8 +318,8 @@
             <label id="online-nine-label" hidden>Nine <select id="online-nine"><option value="0">Front nine</option><option value="1">Back nine</option></select></label>
             <label id="online-trio-label">Route <select id="online-trio"><option value="0">Random 3</option><option value="1">Featured 3</option></select></label>
           </div><button class="primary online-primary" id="online-create" type="submit">Create private room <span aria-hidden="true">→</span></button></fieldset>
-          <fieldset><legend id="online-code-label">Have an invite?</legend><div class="online-join-row"><label class="sr-only" for="online-code">Six-character room code</label><input id="online-code" name="code" maxlength="6" placeholder="ROOM CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Six-character room code"><button id="online-join" class="text-button" type="button">Join room</button></div></fieldset>
-          <p class="dialog-note">2–4 golfers per room. Refresh this tab to reconnect. On shared computers, turn off Remember my seat.</p>
+          <fieldset id="online-code-options" hidden><legend id="online-code-label">Room code</legend><div class="online-join-row"><label class="sr-only" for="online-code">Six-character room code</label><input id="online-code" name="code" maxlength="6" placeholder="ROOM CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Six-character room code"><button id="online-join" class="text-button" type="button">Join room</button></div></fieldset>
+          <p class="dialog-note">Refresh to reconnect. On a shared device, turn off Remember my seat.</p>
         </div>
       </form>
     </div>
@@ -386,9 +390,11 @@
           + (online ? ' The scorecard appears when all golfers finish a hole.' : usePhoneLayout() ? '' : ' Tab opens the scorecard. Escape pauses.')
           + (usePhoneLayout() ? (online ? ' Tap Room for reactions and group controls.' : '')
              : ' Shift plus Tab leaves the game and moves to the page controls.');
-        if (state === 'playing') byId('footer-hint').textContent = online
+        if (state === 'playing') byId('footer-hint').textContent = !byId('club-online').hidden
+          ? 'Enter to play · Tab to browse · H for help · Shift + Tab for page controls'
+          : online
           ? 'V changes view · Enter continues · B takes a Breakfast Ball when offered · Shift + Tab for room controls'
-          : 'Click the game to play · H for help · Esc to pause · Shift + Tab for page controls';
+          : 'Tab to browse or see scores · H for help · Esc to go back or pause · Shift + Tab for page controls';
       }
 
       function updatePhoneLayout() {
@@ -509,7 +515,6 @@
       function enterGame() {
         setState('playing');
         byId('landing').hidden = true;
-        byId('resume').hidden = false;
         sizeCanvas();
         updateControls();
         byId('announcement').textContent = 'Game ready.';
@@ -519,6 +524,10 @@
       const inputStyleKey = 'breakfast-balls-input-style-v1';
       window.BreakfastLaunch = Object.freeze({
         start, updateControls,
+        setClubhouse(visible) {
+          byId('club-online').hidden = !visible;
+          updateControls();
+        },
         get state() { return state; },
         get phoneLayout() { return usePhoneLayout(); },
         get inputStyle() {
@@ -529,6 +538,7 @@
         },
       });
       play.addEventListener('click', start);
+      canvas.addEventListener('focus', () => { byId('resume').hidden = true; });
       byId('resume').addEventListener('click', () => canvas.focus({ preventScroll: true }));
       byId('controls').addEventListener('click', () => help.showModal());
       byId('close-help').addEventListener('click', () => help.close());
@@ -559,6 +569,7 @@
         if (event.key === 'Tab' && event.shiftKey) {
           event.preventDefault();
           event.stopImmediatePropagation();
+          byId('resume').hidden = false;
           byId(byId('online-bar').hidden ? 'controls' : 'online-room-details').focus({ preventScroll: true });
         } else if (['Tab', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
           event.preventDefault();

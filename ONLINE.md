@@ -1,6 +1,11 @@
 # Private online rounds
 
-The browser edition supports two to four golfers on separate computers. Choose **Play online**, enter a 1–5-letter name, pick a course and create a room. Share its link or six-character code. Once everyone has joined, the host starts the round. The active golfer controls the shot while the other players watch.
+The browser edition supports two to four golfers on separate devices. Choose **Play online** from the launch screen or the clubhouse toolbar.
+
+- To host, choose **Create room**, enter a 1–5-letter name, pick a golfer and set up the round. Select **Create private room** and share its link or six-character code.
+- To join, follow the invitation link or choose **Join with code**. Enter your name, pick a golfer and check the room code before selecting **Join room**. Tap **Golfer stats** for the full ratings on a phone.
+
+Once everyone has joined, the host starts the round. The active golfer controls the shot while the other players watch.
 
 Hosts can choose Augusta National, St Andrews Old Course, Pebble Beach Golf Links, Torrey Pines (South), TPC Sawgrass (Stadium) or Pinehurst No. 2. **View map** shows all 18 holes on the selected course. Guests can preview the same map and see the host's tee set and route when they join. Three-hole Stroke Play and Skins offer random holes or the course's featured stretch, including Amen Corner at Augusta. Pin Challenge uses three preset championship pins. St Andrews has two par threes, so the last shot returns to the eighth green with a different cup.
 

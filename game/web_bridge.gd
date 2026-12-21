@@ -109,6 +109,7 @@ static func snapshot(source: Node) -> Dictionary:
 	return {
 		"schema_version":1,
 		"state":source.state,"previous_state":source.previous_state,
+		"clubhouse_page":source.hud.clubhouse.page,
 		"mobile_layout":source.hud.mobile_layout,"hud_size":[source.hud.size.x,source.hud.size.y],
 		"touch_targets":touch_targets,"aim":source.aim,
 		"donate_visible":touch_targets.has("donate") if source.hud.mobile_layout else source.hud.donate_button.visible,

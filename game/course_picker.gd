@@ -35,9 +35,6 @@ func _yards(distance: int) -> String:
 	var digits := str(distance)
 	return digits.insert(digits.length() - 3, ",") + " yd"
 
-func summary(index: int, tee: int) -> String:
-	return "%d holes   ·   Par %d   ·   %s" % [Data.holes(index).size(), pars[index], distances[index][tee]]
-
 func tee_label(index: int, tee: int) -> String:
 	return "%s · %s" % [game.tee_name(tee), Data.COURSES[index].tees[tee]]
 
@@ -45,7 +42,7 @@ func tee_summary(index: int, tee: int) -> String:
 	return "%s · %s" % [Data.COURSES[index].tees[tee], distances[index][tee]]
 
 func practice_label() -> String:
-	return "Short-game practice" if game.course_index == 0 else "Practice at " + Data.COURSES[0].name
+	return "Putt, chip, pitch" if game.course_index == 0 else Data.COURSES[0].name
 
 func action(key: String, value: int) -> void:
 	if game.state != "menu" or game.online.active: return

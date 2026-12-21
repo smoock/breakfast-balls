@@ -1,6 +1,6 @@
 # Breakfast Balls in the browser
 
-The web build includes Augusta National, St Andrews Old Course, Pebble Beach Golf Links, Torrey Pines (South), TPC Sawgrass (Stadium) and Pinehurst No. 2. Pick **Change course** in the clubhouse or choose a course when hosting online. **View map** in the online lobby previews each course before you play. The browser supports practice, Stroke Play, Skins, Pin Challenge, 1–4 golfers sharing one device and private rooms for 2–4 golfers. See the [course cards and field references](references/courses.md) and [online room guide](ONLINE.md).
+The web build includes Augusta National, St Andrews Old Course, Pebble Beach Golf Links, Torrey Pines (South), TPC Sawgrass (Stadium) and Pinehurst No. 2. Select the **Course** row in the clubhouse or choose a course when hosting online. **View map** in the online lobby previews each course before you play. The browser supports practice, Stroke Play, Skins, Pin Challenge, 1–4 golfers sharing one device and private rooms for 2–4 golfers. See the [course cards and field references](references/courses.md) and [online room guide](ONLINE.md).
 
 The course selector requires a matching game, lobby and server build. Course maps and elevations ship with the game, including on mobile. The Controls menu includes map attribution and a downloadable copy of the geometry in `course-data.zip`. Building locally does not publish this update.
 

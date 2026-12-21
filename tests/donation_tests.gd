@@ -21,8 +21,9 @@ func visible_after_frame() -> bool:
 	return game.hud.donate_button.visible
 
 func run() -> void:
-	game=Main.new(); root.add_child(game)
+	game=Main.new()
 	game.sound_enabled=false; game.records_enabled=false
+	root.add_child(game)
 	game.set_process(false); game.set_physics_process(false)
 	check(await visible_after_frame(),"donation available in clubhouse")
 	check(not game.hud.donate_button.has_focus(),"home donation does not take focus")
@@ -63,7 +64,7 @@ func run() -> void:
 		game.help_open=false; game.online.active=false
 		game.return_to_menu()
 		check(await visible_after_frame(),"leaving results restores home donation")
-		check(game.hud.donate_button.position==Vector2(326,757),"button returns to home footer")
+		check(game.hud.donate_button.get_rect()==game.hud.Clubhouse.Home.DONATE,"button returns to home footer")
 	check(Donations.valid_url(Donations.CHECKOUT_URL),"configured checkout uses Stripe HTTPS")
 	for invalid in ["http://donate.stripe.com/x","https://donate.stripe.com.evil.test/x","javascript:alert(1)","https://example.com"]:
 		check(not Donations.valid_url(invalid),"reject untrusted checkout URL")

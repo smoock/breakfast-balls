@@ -34,7 +34,7 @@ func capture(label: String) -> void:
 
 func press(action: String) -> void:
 	var rect := Rect2()
-	if hud.mobile_layout:
+	if hud.mobile_layout and not hud.home_visible():
 		var menu: Control = hud.mobile_menus
 		var button: Control = menu.targets.get(action)
 		if button:
@@ -81,6 +81,33 @@ func run() -> void:
 	check(game.course_index == 0 and picker.preview == -1 and Data.COURSES[0].name == "Augusta National",
 		"Augusta National is the default")
 	await capture("home")
+	var home: Dictionary = hud.touch_targets()
+	var expected := ["courses", "setup", "golfers", "play", "tour", "practice", "help", "leaderboard", "settings", "feedback", "donate"]
+	check(home.size() == expected.size(), "home shows the round summary without individual settings")
+	var areas := []
+	for action in expected:
+		var coords: Array = home.get(action, [0,0,0,0])
+		var rect := Rect2(coords[0], coords[1], coords[2], coords[3])
+		check(Rect2(Vector2.ZERO, hud.size).encloses(rect) and minf(rect.size.x,rect.size.y) >= 44,
+			"visible clubhouse action " + action)
+		check(not areas.any(func(other): return other.intersects(rect)), "separate hit area for " + action)
+		areas.append(rect)
+	await press("golfers")
+	check(not hud.touch_targets().has("play") and not hud.donate_button.visible, "roster hides home controls")
+	await key(KEY_ESCAPE)
+	check(hud.home_visible(), "direct roster editing returns to home")
+	if not hud.mobile_layout:
+		await key(KEY_UP)
+		check(hud.menu_focus == "donate", "reverse navigation includes support")
+		await key(KEY_TAB)
+		await key(KEY_DOWN)
+		await key(KEY_ENTER)
+		check(hud.clubhouse.page == "setup" and game.state == "menu", "Enter opens the focused row")
+		await key(KEY_ESCAPE)
+		await key(KEY_ENTER)
+		check(game.state == "name_entry", "Enter starts a round without prior navigation")
+		await press("cancelname")
+		check(hud.home_visible(), "scorecard Back returns to home")
 	await press("courses")
 	check(not hud.donate_button.visible, "underlying controls stay hidden")
 	for i in Data.COURSES.size():
@@ -100,7 +127,13 @@ func run() -> void:
 	await press("coursetees:1")
 	await press("closecourses")
 	check(game.course_index == 0 and game.tees == 0 and picker.preview < 0, "cancel preserves course and tees")
-	if hud.mobile_layout: await press("setup")
+	await press("setup")
+	await press("golfers")
+	await key(KEY_ESCAPE)
+	check(hud.clubhouse.page == "setup" and not hud.donate_button.visible, "nested roster returns to setup")
+	await press("play")
+	await press("cancelname")
+	check(game.state == "menu" and hud.clubhouse.page == "setup", "scorecard Back preserves setup")
 	await press("courses")
 	await press("course:4")
 	await press("coursetees:1")

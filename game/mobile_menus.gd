@@ -13,7 +13,7 @@ const MUTED := Color("#c0ded0")
 const PEACH := Color("#ff9362")
 # The portraits have a painted green backdrop. Extend it into the frame.
 const PORTRAIT_BG := Color("#10352d")
-const MODES := ["Stroke Play", "Skins", "Pin Challenge"]
+const MODES = preload("res://game/clubhouse.gd").MODES
 const RECORDS := [
 	["Holes in one", "hole_in_ones", ""], ["Longest drive", "longest_drive", " yd"],
 	["Front nine", "front_nine", ""], ["Back nine", "back_nine", ""], ["Full course", "course_total", ""]
@@ -21,7 +21,6 @@ const RECORDS := [
 
 var hud: Control
 var game: Node
-var subpage := ""
 var page := ""
 var revision := ""
 var sheet: PanelContainer
@@ -44,13 +43,12 @@ func _screen() -> String:
 	if game.help_open: return "help"
 	if game.settings_open: return "settings"
 	if game.state == "menu" and hud.course_picker.preview >= 0: return "courses"
-	if game.state == "menu": return subpage if subpage != "" else "home"
+	if game.state == "menu": return hud.clubhouse.page
 	return "" if game.state in ["aim", "flight", "result"] else game.state
 
 func sync() -> void:
 	if page == "calibration" and is_instance_valid(calibration_meter):
 		calibration_meter.value = game.calibration_meter()
-	if game.state != "menu": subpage = ""
 	var screen := _screen()
 	visible = screen != ""
 	if screen == "":
@@ -60,7 +58,7 @@ func sync() -> void:
 	match screen:
 		"tour": stamp = str([game.tour.index, _wide_picker()])
 		"courses": stamp = str([hud.course_picker.preview, hud.course_picker.tees, size])
-		"home", "setup": stamp = str([game.course_index, game.tees])
+		"setup", "golfers": stamp = str([game.course_index, game.tees, size])
 		"name_entry": stamp = str(game.name_entry_index)
 		"leaderboard": stamp = str([game.record_tees, game.shared_records.status, game.shared_records.books])
 		"scorecard", "finished": stamp = str([game.online.revision, game.online.pending, game.can_control_turn()])
@@ -79,15 +77,21 @@ func sync() -> void:
 	if sheet:
 		remove_child(sheet)
 		sheet.queue_free()
+		sheet = null
+		scroll = null
 	targets.clear()
+	# Home shares the desktop canvas and its hit areas. All other phone menus
+	# use a scrollable sheet with fixed navigation.
+	if page == "home": return
 	sheet = PanelContainer.new()
 	add_child(sheet)
 	sheet.minimum_size_changed.connect(_place_sheet, CONNECT_DEFERRED)
 	var panel_style := _style(Color(INK, 0.98), 26)
 	panel_style.set_border_width_all(2)
-	panel_style.border_color = GOLD if page == "home" else CARD.lightened(0.2)
-	panel_style.content_margin_top = 10
-	panel_style.content_margin_bottom = 14
+	panel_style.border_color = CARD.lightened(0.2)
+	var editing := page in ["setup", "golfers"]
+	panel_style.content_margin_top = 7 if editing else 10
+	panel_style.content_margin_bottom = 10 if editing else 14
 	panel_style.shadow_color = Color(DEEP, 0.55)
 	panel_style.shadow_size = 7
 	panel_style.shadow_offset = Vector2(0, 4)
@@ -97,7 +101,14 @@ func sync() -> void:
 	sheet.add_child(stack)
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if editing else ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	if editing:
+		var bar := scroll.get_v_scroll_bar()
+		for part in ["scroll", "grabber", "grabber_highlight", "grabber_pressed"]:
+			var track := _style(DEEP if part == "scroll" else MUTED, 2)
+			track.content_margin_left = 2
+			track.content_margin_right = 2
+			bar.add_theme_stylebox_override(part, track)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.scroll_deadzone = 7
 	scroll.follow_focus = true
@@ -110,14 +121,13 @@ func sync() -> void:
 	content.minimum_size_changed.connect(_place_sheet, CONNECT_DEFERRED)
 	scroll.add_child(content)
 	body = VBoxContainer.new()
-	body.add_theme_constant_override("separation", 8 if page == "home" else 10)
+	body.add_theme_constant_override("separation", 10)
 	content.add_child(body)
 	footer = HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 8)
 	stack.add_child(footer)
 	match page:
 		"tour", "tour_result", "tour_recap": hud.tour_ui.mobile(self)
-		"home": _home()
 		"courses": _courses()
 		"setup": _setup()
 		"golfers": _golfers()
@@ -143,20 +153,14 @@ func sync() -> void:
 func _place_sheet() -> void:
 	if not sheet: return
 	var margin := 8.0
-	var width := minf(size.x - margin * 2, 850 if page == "courses" and _wide_picker() else 490)
+	var width := minf(size.x - margin * 2, 850 if page in ["courses","setup","golfers"] and _wide_picker() else 490)
 	var height := minf(size.y - margin * 2, sheet.get_combined_minimum_size().y + content.get_combined_minimum_size().y)
 	if page == "courses":
 		height = minf(size.y - margin*2, 460 if _wide_picker() else 805)
 	var spare := size.y - height - margin * 2
 	var top := margin + spare * 0.5
 	var left := (size.x - width) * 0.5
-	if page == "home":
-		if size.x > size.y * 1.3:
-			width = minf(width, maxf(size.x * 0.52, 304))
-			left = margin
-		else:
-			top = margin + spare
-	elif page == "replay":
+	if page == "replay":
 		top = margin + spare
 	elif page == "name_entry":
 		# Leave room for the phone keyboard under the scorecard.
@@ -172,22 +176,9 @@ func _draw() -> void:
 		return
 	var vista: Texture2D = hud.vista
 	var source := vista.get_size()
-	var cover := size.y
-	var focus := 0.55
-	if page == "home" and size.x <= size.y * 1.3:
-		# Frame the clubhouse, sunrise and pin above the menu in portrait.
-		cover = minf(size.x * 1.3, maxf(size.y * 0.5, sheet.position.y * 1.5))
-		focus = 0.70
-	var extent := source * maxf(size.x / source.x, cover / source.y)
-	draw_rect(Rect2(Vector2.ZERO, size), DEEP)
-	draw_texture_rect(vista, Rect2(Vector2((size.x - extent.x) * focus, 0), extent), false)
-	if cover < size.y:
-		var y := cover * 0.59
-		draw_polygon(PackedVector2Array([Vector2(0, y), Vector2(size.x, y), Vector2(size.x, cover), Vector2(0, cover)]),
-			PackedColorArray([Color(DEEP, 0), Color(DEEP, 0), DEEP, DEEP]))
-		draw_rect(Rect2(0, cover, size.x, size.y - cover), DEEP)
-	elif page != "home":
-		draw_rect(Rect2(Vector2.ZERO, size), Color(DEEP, 0.35))
+	var extent := source * maxf(size.x / source.x, size.y / source.y)
+	draw_texture_rect(vista, Rect2(Vector2((size.x - extent.x) * 0.55, 0), extent), false)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(DEEP, 0.35))
 
 func _style(color: Color, radius: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
@@ -212,8 +203,6 @@ func _label(parent: Control, value: String, pixels: int, color := CREAM, face: F
 func _title(kicker: String, title: String) -> void:
 	var row := _row(stack)
 	stack.move_child(row, 0)
-	if page == "home":
-		_image(row, hud.mascot, 52)
 	var header := VBoxContainer.new()
 	header.add_theme_constant_override("separation", -2)
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -231,13 +220,14 @@ func _row(parent: Control = null) -> HBoxContainer:
 	container.add_child(row)
 	return row
 
-func _card() -> HBoxContainer:
+func _card(parent: Control = null) -> HBoxContainer:
 	var card := PanelContainer.new()
 	var style := _style(PORTRAIT_BG, 16)
 	style.content_margin_top = 4
 	style.content_margin_bottom = 4
 	card.add_theme_stylebox_override("panel", style)
-	body.add_child(card)
+	var container := parent if parent else body
+	container.add_child(card)
 	return _row(card)
 
 func _image(parent: Control, texture: Texture2D, diameter: int) -> TextureRect:
@@ -301,43 +291,22 @@ func _button(parent: Control, caption: String, action: String, accent := false, 
 	targets[action] = button
 	return button
 
-func _options(title: String, captions: Array, prefix: String, values: Array, current: int) -> void:
-	var group := VBoxContainer.new()
-	group.add_theme_constant_override("separation", 5)
-	body.add_child(group)
-	_label(group, title, 13, MUTED, hud.bold)
+func _column(parent: Control, gap: int) -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", gap)
+	parent.add_child(column)
+	return column
+
+func _options(parent: Control, title: String, captions: Array, prefix: String, values: Array, current: int) -> void:
+	var group := _column(parent, 3)
+	if title != "": _label(group, title, 13, MUTED, hud.bold)
 	var row := _row(group)
 	for i in range(values.size()):
-		var option := _button(row, captions[i], "%s:%d" % [prefix, values[i]], values[i] == current)
-		if prefix == "mode": option.add_theme_font_size_override("font_size", 13)
-
-func _home() -> void:
-	_title("The Early Bird Golf Club", "Breakfast Balls")
-	var round_info := _card()
-	_portrait(round_info, game.roster[0], 42)
-	var course := VBoxContainer.new()
-	course.add_theme_constant_override("separation", 0)
-	course.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	round_info.add_child(course)
-	var selected: Dictionary = Data.COURSES[game.course_index]
-	_label(course, selected.name, 17, CREAM, hud.bold)
-	var routing := "%d holes" % (3 if game.mode == 2 else game.round_length)
-	if game.mode != 2 and game.round_length == 3 and game.amen_corner: routing = selected.trio_name
-	_label(course, "%s · %s · %d %s" % [MODES[game.mode], routing, game.player_count, "golfer" if game.player_count == 1 else "golfers"], 13, MUTED)
-	var row := _row()
-	_button(row, "Change course", "courses", false, true)
-	_button(row, "Set up round", "setup", false, true)
-	_button(body, hud.course_picker.practice_label(), "practice")
-	row = _row()
-	_button(row, "How to swing", "help")
-	_button(row, "Settings", "settings")
-	_button(body, "Leaderboard", "leaderboard")
-	row = _row()
-	_button(row, "Send feedback", "feedback")
-	_button(row, "Donate", "donate")
-	if hud.donation_message != "": _label(body, hud.donation_message, 13, MUTED)
-	if not game.online.active: _button(footer, "Personal Tour", "tour", false, true)
-	_button(footer, "Let’s golf   →", "play", true)
+		var option := _button(row, captions[i], "%s:%d" % [prefix, values[i]], false, values[i] == current)
+		option.custom_minimum_size.y = 44
+		if prefix == "mode" or prefix == "trio":
+			option.add_theme_font_size_override("font_size", 12 if _wide_picker() or size.x < 350 else 13)
 
 func _wide_picker() -> bool:
 	return size.x > size.y and size.x >= 540
@@ -404,35 +373,48 @@ func _tee_buttons(parent: Control, prefix: String, index: int, selected: int) ->
 
 func _setup() -> void:
 	var course: Dictionary = Data.COURSES[game.course_index]
-	_title("Clubhouse", "Set Up Round")
-	_button(body, course.name + "   →", "courses", false, true)
-	_options("Golfers on this device", ["1", "2", "3", "4"], "players", [1,2,3,4], game.player_count)
-	_options("Game", MODES, "mode", [0,1,2], game.mode)
-	if game.mode == 2:
+	var wide := _wide_picker()
+	var short := size.y < (356 if wide else 600)
+	var gap := 5 if short else 10
+	var choices := body
+	var format := body
+	body.add_theme_constant_override("separation", gap)
+	if not short: _title("Clubhouse", "Round setup")
+	elif not wide or size.y >= 320: _label(body, "Round setup", 27, CREAM, hud.display_font)
+	if wide:
+		var columns := _row()
+		columns.add_theme_constant_override("separation", 14)
+		choices = _column(columns, gap)
+		format = _column(columns, gap)
+	var tee: int = 0 if game.mode == game.CLOSEST_TO_PIN else game.tees
+	var title := "%s · %s tees  →" % [course.name, course.tees[tee]]
+	var course_button := _button(choices, title, "courses")
+	course_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	course_button.add_theme_font_size_override("font_size", 13)
+	_options(choices, "Players on this device", ["1", "2", "3", "4"], "players", [1,2,3,4], game.player_count)
+	_options(format, "Game", MODES, "mode", [0,1,2], game.mode)
+	if game.mode == game.CLOSEST_TO_PIN:
 		var pins: Array = game.challenge_holes()
 		var last := str(pins[2]+1) + (" with a new pin" if pins.find(pins[2]) != 2 else "")
-		_label(body, "Play holes %d, %d and %s. One shot per pin." % [pins[0]+1, pins[1]+1, last], 15, MUTED)
+		_label(format, "Play holes %d, %d and %s. One shot per pin." % [pins[0]+1, pins[1]+1, last], 14, MUTED)
 	else:
-		_options("Holes", ["3", "9", "18"], "holes", [3,9,18], game.round_length)
+		_options(format, "" if wide else "Round length", ["3 holes", "9 holes", "18 holes"], "holes", [3,9,18], game.round_length)
 		if game.round_length == 3:
-			var route := "Three-hole route · %s on %d–%d" % [course.trio_name, course.trio[0]+1, course.trio[-1]+1]
-			_options(route, ["Random 3", course.trio_name], "trio", [0,1], int(game.amen_corner))
+			var route := "%s · %d–%d" % [course.trio_name, course.trio[0]+1, course.trio[-1]+1]
+			_options(format, "", ["Random 3", route], "trio", [0,1], int(game.amen_corner))
 		if game.round_length == 9:
-			_options("Starting nine", ["Front nine", "Back nine"], "nine", [0,1], game.nine_side)
-	_button(body, "Choose golfers   →", "golfers", false, true)
-	for i in range(game.player_count):
-		var identity: int = game.roster[i]
-		var row := _card()
-		_portrait(row, identity, 44)
-		var seat := _label(row, "P%d" % (i + 1), 14, Data.SEAT_COLORS[i], hud.bold)
-		seat.custom_minimum_size.x = 24
-		seat.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		_label(row, Data.GOLFERS[identity][0], 15, CREAM, hud.bold)
-	_button(footer, "Done", "home", true)
+			_options(format, "", ["Front nine", "Back nine"], "nine", [0,1], game.nine_side)
+	var roster := _button(choices, "Choose golfers  →\n" + hud.clubhouse.roster_summary(), "golfers")
+	roster.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	roster.add_theme_font_size_override("font_size", 13)
+	roster.custom_minimum_size.y = 46 if short else 54
+	_button(footer, "Back", "home")
+	var play := _button(footer, "Play round  →", "play", true)
+	play.size_flags_stretch_ratio = 1.7
 
-func _profile(identity: int, show_carry: bool) -> void:
-	var hero := _card()
-	_portrait(hero, identity, 84)
+func _profile(identity: int, show_carry: bool, parent: Control = null) -> void:
+	var hero := _card(parent)
+	_portrait(hero, identity, 56 if show_carry else 84)
 	var bio := VBoxContainer.new()
 	bio.add_theme_constant_override("separation", 1)
 	bio.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -446,14 +428,15 @@ func _profile(identity: int, show_carry: bool) -> void:
 func _golfer_button(row: Control, identity: int, selected: bool) -> void:
 	var first_name: String = Data.GOLFERS[identity][0].get_slice(" ", 0)
 	var tile := _button(row, first_name, "golfer:%d" % identity, selected)
-	tile.custom_minimum_size.y = 88
-	tile.add_theme_font_size_override("font_size", 13)
+	var height := 64 if _wide_picker() else 76 if size.y < 830 else 84
+	tile.custom_minimum_size.y = height
+	tile.add_theme_font_size_override("font_size", 12)
 	for state_name in ["normal", "hover", "pressed"]:
 		var style := tile.get_theme_stylebox(state_name) as StyleBoxFlat
 		style.set_corner_radius_all(14)
 		style.set_border_width_all(2)
 		style.border_color = GOLD if selected else CARD.lightened(0.18)
-		style.content_margin_top = 60
+		style.content_margin_top = height - 29
 		if not selected and state_name == "normal": style.bg_color = PORTRAIT_BG
 	var picture := _portrait(tile, identity, 0)
 	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -463,32 +446,51 @@ func _golfer_button(row: Control, identity: int, selected: bool) -> void:
 	picture.offset_bottom = -24
 
 func _golfers() -> void:
-	_title("Secret golfer unlocked" if hud.just_unlocked else "Round setup", "Choose Golfers")
-	var slots := _row()
-	for i in range(game.player_count):
-		_button(slots, "Player %d" % (i + 1) if game.player_count <= 3 else "P%d" % (i + 1), "slot:%d" % i, game.active_slot == i)
+	var wide := _wide_picker()
+	var compact := size.y < (360 if wide else 830)
+	var grid := body
+	var info := body
+	body.add_theme_constant_override("separation", 7)
+	if not wide:
+		if compact and not hud.just_unlocked: _label(body, "Choose golfers", 27, CREAM, hud.display_font)
+		else: _title("Secret golfer unlocked" if hud.just_unlocked else "Clubhouse", "Choose golfers")
+	else:
+		var columns := _row()
+		columns.add_theme_constant_override("separation", 12)
+		grid = _column(columns, 6)
+		info = _column(columns, 5)
+	_options(info if wide else grid, "Players on this device", ["1", "2", "3", "4"], "players", [1,2,3,4], game.player_count)
+	if game.player_count > 1:
+		var slots := _row(grid)
+		for i in game.player_count:
+			var label := "P%d" % (i+1) if game.player_count > 2 else "Player %d" % (i+1)
+			_button(slots, label, "slot:%d" % i, game.active_slot == i)
+	elif wide and not compact:
+		_label(grid, "Choose golfers", 27, CREAM, hud.display_font)
 	var selected: int = game.roster[game.active_slot]
 	var profile: Dictionary = Data.GOLFER_PROFILES[selected]
 	for i in range(0, Data.BENGAL, 4):
-		var row := _row()
+		var row := _row(grid)
 		for j in range(i, mini(i + 4, Data.BENGAL)):
 			_golfer_button(row, j, selected == j)
 	if game.bengal_unlocked:
-		var secret := _button(body, "Bengal Benedict   ·   50/50", "golfer:%d" % Data.BENGAL, selected == Data.BENGAL)
+		var secret := _button(grid, "Bengal Benedict", "golfer:%d" % Data.BENGAL, selected == Data.BENGAL)
 		secret.custom_minimum_size.y = 50
 		secret.draw.connect(func():
 			hud.portrait(Vector2(27,25),21,Data.BENGAL,CREAM if selected == Data.BENGAL else GOLD,secret)
 		)
-	_profile(selected, true)
+	_profile(selected, true, info)
+	var stats := _column(info, 0 if compact else 2)
 	for i in range(Data.STAT_NAMES.size()):
-		var row := _row()
+		var row := _row(stats)
 		var rating := Data.golfer_rating(selected, i)
 		var stat := VBoxContainer.new()
-		stat.custom_minimum_size.x = 140
-		stat.add_theme_constant_override("separation", -1)
+		stat.custom_minimum_size.x = 92 if wide else 140
+		# Tighten the two lines within a rating, keeping the five bars distinct.
+		stat.add_theme_constant_override("separation", -5 if compact else -1)
 		row.add_child(stat)
 		_label(stat, Data.STAT_NAMES[i], 13, CREAM, hud.bold)
-		_label(stat, Data.STAT_HINTS[i], 11, MUTED)
+		if not wide: _label(stat, Data.STAT_HINTS[i], 11, MUTED)
 		var meter := _meter(row, 9)
 		meter.max_value = 10
 		meter.value = rating
@@ -496,8 +498,8 @@ func _golfers() -> void:
 		score.custom_minimum_size.x = 42
 		score.size_flags_horizontal = Control.SIZE_SHRINK_END
 		score.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_label(body, " ".join(profile.notes), 14, MUTED)
-	_button(footer, "Done", "setup", true)
+	_label(info, " ".join(profile.notes), 13, MUTED)
+	_button(footer, "Done", hud.clubhouse.golfer_back, true)
 
 func _name_entry() -> void:
 	_title("Player %d of %d" % [game.name_entry_index + 1, game.player_count], "Sign the Scorecard")
@@ -523,7 +525,7 @@ func _name_entry() -> void:
 	field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_DEFAULT
 	body.add_child(field)
 	targets["name"] = field
-	_button(footer, "Back", "menu")
+	_button(footer, "Back", "cancelname")
 	var confirm := _button(footer, "Continue  →", "confirmname", true)
 	confirm.size_flags_stretch_ratio = 1.6
 	confirm.disabled = field.text.is_empty()
@@ -548,6 +550,7 @@ func _help() -> void:
 		["Time it", "Power pauses at your mark, then keeps climbing. Past 100% you lose contact. Free removes the pause."],
 		["Make the swing", "Hold Swing to build power. Lift when the contact needle is near the center. Slide off the button to cancel."],
 		["Shape the shot", "Slide sideways within Swing for a draw or fade. Use 4× to speed up a local shot after impact."],
+		["Breakfast Ball", "Tap Breakfast Ball after your opening drive for a free retry. That round won’t count toward club records."],
 		["Practice medals", "Finish inside the gold ring to build a streak. For gold, sink the putt, chip within 3 ft or pitch within 6 ft."],
 		["Read the lie", "Putts use feet. Other clubs show yards. Rough, sand and wind affect the shot."]
 	]:
@@ -660,11 +663,6 @@ func _cell(row: Control, value: String, color: Color) -> void:
 
 func _act(action: String) -> void:
 	match action:
-		"setup", "golfers":
-			hud.reset_golfer_picks()
-			subpage = action
-		"home": subpage = ""
-		"donate": hud.donation_message = Donations.open_checkout(game)
 		"skip": game.end_replay()
 		"calibrate": game.record_calibration_sample()
 		_: hud._action(action)

@@ -191,6 +191,7 @@ func release_charged_swing() -> void:
 func cancel_swing_input() -> void:
 	if hud != null:
 		hud.setting_power = false
+		hud.home_press = ""
 		if hud.mobile_play != null: hud.mobile_play.release_pointer()
 	# A release after an overlay or focus change must never complete an old swing.
 	dragging=false; keyboard_charge=false; aiming_drag=false
@@ -404,6 +405,7 @@ func return_to_menu() -> void:
 		remote_timing_enabled=practice_settings.remote
 	practice_active=false; practice_settings.clear()
 	state="menu"; help_open=false; settings_open=false; parsec_setup_open=false; player_index=0; focus_paused=false
+	hud.clubhouse.show_page("home")
 	cancel_swing_input()
 
 func _default_leaderboard() -> Dictionary:
