@@ -152,6 +152,8 @@ func _draw_header() -> void:
 	if game.practice_active:
 		hole = "Practice"
 		detail = ["Putt", "Chip", "Pitch"][game.practice_station]
+	elif game.tour.active and game.tour.stop.holes.size() == 1:
+		detail = "Finish" if game.tour.stop.kind == "strokes" else "1 shot"
 	_line(column, hole, 17, FOIL, hud.display_font)
 	var chip := Rect2(info.end.x-54,info.position.y+5,45,18)
 	hud.panel(chip,BUTTON,9)
@@ -181,6 +183,11 @@ func _draw_header() -> void:
 	hud.plate(wind, PANEL, 14, RULE, 1)
 	_compass(wind.position+Vector2(15,13.5))
 	_line(Rect2(wind.position+Vector2(30,0), Vector2(53,27)), "%d mph" % roundi(game.wind.length()), 12, PAPER, hud.bold)
+	if game.tour.active:
+		var goal := Rect2(98, 84, minf(width - 106, 222), 25)
+		hud.plate(goal, PANEL, 13, BRASS, 1)
+		hud.center(goal, "%02d   ·   %s" % [game.tour.index + 1, game.tour.stop.brief], 12, FOIL, hud.bold)
+		return
 	if game.online.active and game.can_control_turn() and (game.online.turn_cue > 0 or game.online.seat != game.player_index):
 		var cue := Rect2(96,84,150,25)
 		hud.panel(cue,FOIL,12)
@@ -386,6 +393,9 @@ func _draw_more() -> void:
 		actions.append(["Tee view" if game.overview else "Flyover","overview"])
 		if game.practice_active:
 			actions.append_array([["Putt station","station:0"],["Chip station","station:1"],["Pitch station","station:2"]])
+		elif game.tour.active:
+			if game.tour.stop.kind == "strokes": actions.append(["Scorecard", "card"])
+			actions.append_array([["Retry stop","tour_retry"],["Tour stops","tour"]])
 		elif not game.online.active: actions.append(["Scorecard","card"])
 	actions.append(["Sound on" if game.sound_enabled else "Sound off","sound"])
 	actions.append(["How to play","help"])
@@ -396,7 +406,9 @@ func _draw_more() -> void:
 	var width := minf(500,hud.size.x-16)
 	var course: Dictionary = Data.COURSES[game.course_index]
 	var detail := ""
-	if not game.practice_active:
+	if game.tour.active:
+		detail = "Stop %02d   ·   %s" % [game.tour.index + 1, game.tour.stop.title]
+	elif not game.practice_active:
 		var hole := "%d · %s" % [game.hole_index+1, course.holes[game.hole_index][0]]
 		detail = "%s · %d yd" % [hole, Data.hole_yards(game.hole_index,game.round_tees,game.course_index)]
 		if hud.font.get_string_size(detail,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x > width-138:

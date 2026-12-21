@@ -13,6 +13,7 @@
     "serve": "python3 tools/serve_web.py",
     "test:web": "node tests/web_journey.mjs",
     "test:mobile": "node tests/mobile_journey.mjs",
+    "test:tour": "node tests/personal_tour_journey.mjs",
     "test:courses": "node tests/courses_journey.mjs",
     "serve:online": "node tools/serve_online.mjs",
     "test:leaderboard": "node --test tests/leaderboard.test.mjs",
