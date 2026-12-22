@@ -82,6 +82,7 @@ func overview() -> void:
 				break
 	_clear_turn()
 	game.state = "tour"
+	game.play_clubhouse_music()
 
 func select(value: int) -> void:
 	if game.state != "tour" or value < 0 or value >= Stops.STOPS.size(): return
@@ -200,6 +201,7 @@ func recap() -> void:
 	var final_id: String = Stops.STOPS.back().id
 	if progress.unlocked(final_id) and progress.medal(final_id) > 0:
 		game.state = "tour_recap"
+		game.play_clubhouse_music()
 
 func handle_key(key: Key) -> bool:
 	if game.state in ["tour", "tour_result", "tour_recap"]:

@@ -54,7 +54,8 @@ async function wait(page, predicate, argument = null) {
 async function settledPair(expected, seat) {
   await Promise.all(pages.map(page => wait(page, ({ expected, seat }) => {
     const s = window.__breakfastBallsState;
-    return s?.online_active && s.state === expected && s.player_index === seat && !s.online_pending;
+    return s?.online_active && s.state === expected && s.player_index === seat && !s.online_pending
+      && s.music_track === `${s.course_id}-${String(s.hole_number).padStart(2, '0')}`;
   }, { expected, seat })));
   // Wait for the saved revision to reach both clients, not just predicted visuals.
   const revision = (await state(pages[seat])).online_revision;

@@ -153,6 +153,7 @@ static func snapshot(source: Node) -> Dictionary:
 		"input_style":source.input_style,"settings_open":source.settings_open,
 		"help_open":source.help_open,"focus_paused":source.focus_paused,
 		"breakfast_offer":source.breakfast_offer,"sound_enabled":source.sound_enabled,
+		"music_track":source.music.stream.resource_name if source.music.playing else "",
 		"performance":{
 			"software_course":source.get_viewport().disable_3d,
 			"fps":Engine.get_frames_per_second(),

@@ -18,13 +18,16 @@ LOBBY_PORTRAITS = tuple(
     f"golfer-{i}.webp" for i, _ in enumerate(json.loads((ROOT / "game/golfer_profiles.json").read_text()))
 )
 LOBBY_FONT = "Lobster-Regular.ttf"
-MAPPED_COURSES = tuple(course["id"] for course in json.loads((ROOT / "game/courses.json").read_text()))
+COURSES = json.loads((ROOT / "game/courses.json").read_text())
+MAPPED_COURSES = tuple(course["id"] for course in COURSES)
+HOLE_MUSIC = tuple(f"{course['id']}-{hole:02}.ogg" for course in COURSES
+                   for hole in range(1, len(course["holes"]) + 1))
 GENERATED_NAMES = {
     "index.html", "index.js", "index.wasm", "index.pck", "index.png", "index.icon.png",
     "index.apple-touch-icon.png", "index.audio.worklet.js", "index.audio.position.worklet.js",
     "index.service.worker.js", "index.offline.html", "index.manifest.json",
     "build-info.json", "third-party-notices.txt", ".nojekyll", *SPLASH_ART, *WEB_ASSETS,
-    LOBBY_FONT, *LOBBY_PORTRAITS, "course-data.zip", *(f"course-{name}.png" for name in MAPPED_COURSES),
+    LOBBY_FONT, *LOBBY_PORTRAITS, *HOLE_MUSIC, "course-data.zip", *(f"course-{name}.png" for name in MAPPED_COURSES),
     "feedback-admin.html", "feedback-admin.css", "feedback-admin.js", "feedback-sw.js",
     "feedback.webmanifest", "feedback-icon.svg", "feedback-icon.png",
 }
@@ -114,7 +117,8 @@ def build(args):
         project_file.write_text(re.sub(r'config/version="[^"]*"', 'config/version="0.9.0+' + source_hash[:12] + '"', project_file.read_text()))
         # The HTML launcher displays the splash, so keep the native PNG out of the game pack.
         shutil.copytree(ROOT / "game", stage / "game", ignore=shutil.ignore_patterns(
-            "source_blender", "*.blend", "*.blend1", ".DS_Store", "splash.png", "splash.png.import"))
+            "source_blender", "*.blend", "*.blend1", ".DS_Store", "splash.png", "splash.png.import",
+            *HOLE_MUSIC, *(name + ".import" for name in HOLE_MUSIC)))
         project_file.write_text("".join(line for line in project_file.read_text().splitlines(keepends=True)
                                         if not line.startswith("boot_splash/image=")))
         (stage / "web").mkdir()
@@ -156,6 +160,10 @@ def build(args):
         for name in WEB_ASSETS:
             shutil.copy2(ROOT / "web" / name, destination / name)
         stage_course_data(stage / "game/courses", destination)
+        # Keep the soundtrack out of the initial download. The player requests
+        # one file from the same directory as index.pck on each new hole.
+        for name in HOLE_MUSIC:
+            shutil.copy2(ROOT / "game/assets/audio/holes" / name, destination / name)
         for name in ("feedback-admin.html", "feedback-admin.css", "feedback-admin.js", "feedback-sw.js", "feedback.webmanifest", "feedback-icon.svg"):
             shutil.copy2(ROOT / "web" / name, destination / name)
         shutil.copy2(ROOT / "game/assets/breakfast-balls-icon.png", destination / "feedback-icon.png")

@@ -177,6 +177,8 @@ try {
   console.log('PASS secret portrait appears and stays selectable after changing golfers');
   await tap('setup');
   await tap('home');
+  // Both screens have a Play button. Its old coordinates hit Practice on the home screen.
+  await target('practice');
   await tap('play');
   await expectField('state', 'name_entry');
   await tap('name');
@@ -191,6 +193,7 @@ try {
   assert.equal((await snapshot()).player_tags[0], 'ACE');
   await checkDock();
   await expectField('hole_number', 11);
+  await expectField('music_track', 'magnolia-11');
   await screenshot('portrait-tee');
   await tap('more');
   await tap('overview');
@@ -292,8 +295,10 @@ try {
   await expectField('state', 'pause');
   await tap('menu');
   await expectField('state', 'menu');
+  await expectField('music_track', 'magnolia_morning');
   await tap('practice');
   await expectField('practice_active', true);
+  await expectField('music_track', 'magnolia-14');
   await expectField('club', 13);
   await tap('power');
   await page.waitForFunction(() => Math.abs(window.__breakfastBallsState.planned_power - 0.5) < 0.01);

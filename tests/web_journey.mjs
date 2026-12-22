@@ -18,6 +18,10 @@ if (['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseURL).hostname)) {
 }
 const errors = [];
 const checks = [];
+const musicRequests = [];
+page.on('request', request => {
+  if (request.url().endsWith('.ogg')) musicRequests.push(new URL(request.url()).pathname);
+});
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', msg => {
   if (msg.type() === 'error') errors.push(msg.text());
@@ -70,6 +74,8 @@ try {
   await page.goto(baseURL);
   await page.screenshot({ path: artifactPath('web-launcher.png'), fullPage: true });
   await launch();
+  await waitFor(() => window.__breakfastBallsState?.music_track === 'magnolia_morning', 'original clubhouse theme');
+  assert.deepEqual(musicRequests, [], 'hole music is not downloaded at launch');
   await waitFor(() => window.__breakfastBallsState?.donate_visible, 'donation available in clubhouse');
   await captureClubhouse('web-clubhouse.png');
   const homeCheckoutPromise = page.waitForEvent('popup');
@@ -103,6 +109,10 @@ try {
   await pressMenu(page, 'settings');
   await waitFor(() => window.__breakfastBallsState?.settings_open, 'open browser settings');
   await waitFor(() => window.__breakfastBallsState?.donate_visible === false, 'settings hides home donation');
+  await pressMenu(page, 'sound');
+  await waitFor(() => window.__breakfastBallsState.music_track === '', 'mute the clubhouse');
+  await pressMenu(page, 'sound');
+  await waitFor(() => window.__breakfastBallsState.music_track === 'magnolia_morning', 'restore the theme');
   await clickGame(755, 238);
   await waitFor(() => window.__breakfastBallsState?.input_style === 1, 'save mouse guidance');
   await clickGame(840, 670);
@@ -121,6 +131,7 @@ try {
   await pressMenu(page, 'home');
   await pressMenu(page, 'practice');
   await state('aim', 'practice entered through the menu');
+  await waitFor(() => window.__breakfastBallsState.music_track === 'magnolia-14', 'Chinese Fir music in practice');
   assert.equal((await snapshot()).golfer, 8);
   await page.screenshot({ path: artifactPath('web-bengal-practice.png') });
   assert.equal((await snapshot()).donate_visible, false, 'donation hidden in practice');
@@ -190,6 +201,8 @@ try {
   await page.screenshot({ path: artifactPath('web-resized.png') });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await leaveRound();
+  await waitFor(() => window.__breakfastBallsState.music_track === 'magnolia_morning', 'return to clubhouse music');
+  assert.deepEqual(musicRequests, ['/magnolia-14.ogg'], 'station changes and retries reuse the same track');
 
   // Confirm each player keeps their golfer when switching tabs.
   await pressMenu(page, 'golfers');
@@ -250,6 +263,10 @@ try {
   await page.waitForTimeout(350);
   await key('Enter'); await state('aim');
   for (let hole = 0; hole < 3; hole++) {
+    await waitFor(() => {
+      const s = window.__breakfastBallsState;
+      return s.music_track === `${s.course_id}-${String(s.hole_number).padStart(2, '0')}`;
+    }, `music follows pin ${hole + 1}`);
     await swing(650);
     await key('Enter'); await state('aim', 'pass controls to player two');
     assert.equal((await snapshot()).player_index, 1);

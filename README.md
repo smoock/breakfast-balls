@@ -169,6 +169,21 @@ The [Trackman PGA Tour averages chart, published May 2, 2024](https://www.trackm
 
 The chart does not specify a 4-hybrid or the three specialty wedges. The 4H uses its generic hybrid figure as a proxy; GW 120, SW 105 and LW 85 are explicitly gameplay estimates, not measured PGA averages. The putter uses a variable 18–105-foot power scale rather than a fictitious carry average. Estimated values are identified in the game data/UI.
 
+## Course music
+
+“Magnolia Morning” plays in the clubhouse. Each of the 108 holes has an original 16-bar loop. Music crossfades at the next tee and keeps playing through player changes, replays and retries. **Settings → Sound** controls music and shot sounds together.
+
+| Course | Listen for |
+| --- | --- |
+| Augusta National | Felt piano and strings, with a bell melody over Rae’s Creek on 12 |
+| St Andrews Old Course | A 6/8 harp pulse under flute lines and sustained open fifths |
+| Pebble Beach | A guitar waltz that climbs on 6 and leaves space on the short 7th |
+| Torrey Pines | Syncopated electric piano and a soft backbeat over the bluffs |
+| TPC Sawgrass | Marimba and bossa guitar, with the drums dropping out on the island green |
+| Pinehurst No. 2 | Piedmont fingerpicking with alternating bass and mandolin |
+
+The [scores](tools/course_scores.py) follow the order in [courses.json](game/courses.json). The game ships with [rendered tracks](game/assets/audio/holes). To edit them, use Python 3 with NumPy, SciPy and FFmpeg with libvorbis. Run `python3 tools/generate_course_music.py magnolia 12` for Golden Bell, omit the hole number for an entire course, or omit both arguments for all six. After Godot imports the files, run `godot --headless --script res://tests/course_music_tests.gd` to check playback.
+
 ## Course and visual direction
 
 All six courses use published scorecards, mapped holes and elevation surveys. See the [scorecards, photos and video references](references/courses.md) for each course and the [map authoring guide](references/course-maps.md) for how terrain, hazards, landmarks and local tests work. Shapes, tees, tree positions and pin locations are estimates. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under [ODbL 1.0](game/courses/README.md).

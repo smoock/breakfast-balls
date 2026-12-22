@@ -56,8 +56,7 @@ func run() -> void:
 		var portrait: AtlasTexture = game.Data.portrait(i)
 		if not Rect2(Vector2.ZERO, portrait.atlas.get_size()).encloses(portrait.region):
 			printerr("MISSING PORTRAIT: %d"%i); failures+=1
-	# Inspect the loop that _ready started. A second _start_music here
-	# used to replace the first stream while its playback was still live.
+	# Inspect the clubhouse loop that _ready started.
 	await process_frame
 	if game.music.stream==null or not game.music.playing:
 		printerr("MUSIC NOT PLAYING"); failures+=1

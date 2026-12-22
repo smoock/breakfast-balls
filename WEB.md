@@ -46,11 +46,13 @@ The `GODOT` environment variable is also supported. `--output` selects a differe
 
 The default outputs are:
 
-- `builds/web/index.html` and its adjacent runtime, game pack, and image files: upload the whole directory together.
+- `builds/web/index.html` and its adjacent runtime, game pack, images and audio. Upload the whole directory together.
 - `builds/web/build-info.json`: engine version, byte sizes, estimated gzip sizes, and SHA-256 hashes for generated files. The gzip figures are estimates, not measured network transfers.
 - `builds/breakfast-balls-web.zip`: a portable archive of the static website, with `index.html` at its root.
 
-The browser bundle with the revised golfers is approximately 58.8 MiB uncompressed, or 29.9 MiB using the build script's gzip estimate. The temporary staging project keeps the [shared portrait sheet](game/assets/portraits/tour-roster.png) at full resolution with mipmaps and uses 0.93 lossy quality. The native project retains the lossless import. The lobby uses the same eight portrait crops as the clubhouse and the separate Bengal portrait. The game pack excludes the eight retired portraits, Blender sources, development tools, tests, backups and review screenshots. Browser-specific graphics settings reduce MSAA and shadow-map size. Service-worker/PWA caching is disabled for this first edition, so ordinary reloads retrieve the current build.
+The complete website is about 86.4 MiB uncompressed or 55.9 MiB using the build script's gzip estimate. This includes 19.3 MiB of [course music](README.md#course-music) outside the game pack. Serve the 108 Ogg files alongside `index.html`. The browser requests one track at a time, such as `magnolia-12.ogg` at Golden Bell. The clubhouse theme stays in the game pack and plays if the download fails. The read-only browser snapshot reports the playing track in `music_track`, or an empty string while muted.
+
+The temporary staging project keeps the [shared portrait sheet](game/assets/portraits/tour-roster.png) at full resolution with mipmaps and uses 0.93 lossy quality. The native project retains the lossless import. The lobby uses the same eight portrait crops as the clubhouse and the separate Bengal portrait. The game pack excludes the eight retired portraits, Blender sources, development tools, tests, backups and review screenshots. Browser-specific graphics settings reduce MSAA and shadow-map size. Service-worker/PWA caching is disabled for this first edition, so ordinary reloads retrieve the current build.
 
 Build from the current Git checkout containing the root `project.godot`. The older desktop editor copy is independent. Start cloud development from GitHub `main` as described in [CLOUD.md](CLOUD.md).
 

@@ -14,6 +14,7 @@ const SharedRecords=preload("res://game/shared_records.gd")
 const PlayerFeedback=preload("res://game/player_feedback.gd")
 const WebBridge=preload("res://game/web_bridge.gd")
 const OnlineSession=preload("res://game/online_session.gd")
+const CourseMusic = preload("res://game/course_music.gd")
 const SwingAudio=preload("res://game/swing_audio.gd")
 const YARD: float = 0.9144
 const ADDRESS_GRIP:=Vector3(0,1.00,-0.42)
@@ -35,7 +36,7 @@ var golfer: Node3D
 var marker: Node3D
 var trajectory: MeshInstance3D
 var audio: SwingAudio
-var music: AudioStreamPlayer
+var music: CourseMusic
 var state: String = "menu"
 var previous_state: String = "aim"
 var player_count: int = 1
@@ -406,6 +407,7 @@ func return_to_menu() -> void:
 	practice_active=false; practice_settings.clear()
 	state="menu"; help_open=false; settings_open=false; parsec_setup_open=false; player_index=0; focus_paused=false
 	hud.clubhouse.show_page("home")
+	play_clubhouse_music()
 	cancel_swing_input()
 
 func _default_leaderboard() -> Dictionary:
@@ -528,35 +530,13 @@ func _count_hole_in_one(tag: String) -> void:
 	record_notice="PERSONAL ACE #%d · %s"%[total,tag]
 	_save_leaderboard()
 
-func _start_music() -> void:
-	# The retained cue is mono, 16-bit PCM at 22.05 kHz. Reading it directly keeps
-	# development copies independent of editor-generated import caches.
-	var file:=FileAccess.open("res://game/assets/audio/magnolia_morning.wav",FileAccess.READ)
-	var stream: AudioStreamWAV
-	if file:
-		var bytes:=file.get_buffer(file.get_length())
-		if bytes.size()<=44: return
-		stream=AudioStreamWAV.new()
-		stream.format=AudioStreamWAV.FORMAT_16_BITS
-		stream.mix_rate=22050
-		stream.stereo=false
-		stream.data=bytes.slice(44)
-	elif ResourceLoader.exists("res://game/assets/audio/magnolia_morning.wav"):
-		# Exported games contain Godot's imported sample, not the original WAV.
-		stream=load("res://game/assets/audio/magnolia_morning.wav").duplicate()
-	if stream==null: return
-	stream.loop_mode=AudioStreamWAV.LOOP_FORWARD
-	stream.loop_begin=0
-	stream.loop_end=roundi(stream.get_length()*stream.mix_rate)
-	music.stream=stream
-	if sound_enabled: music.play()
+func play_clubhouse_music() -> void:
+	music.select(CourseMusic.CLUBHOUSE, sound_enabled)
 
 func toggle_sound() -> void:
-	sound_enabled=not sound_enabled
-	if sound_enabled:
-		if music.stream and not music.playing: music.play()
-	else:
-		music.stop(); audio.stop()
+	sound_enabled = not sound_enabled
+	music.select(music.selected, sound_enabled)
+	if not sound_enabled: audio.stop()
 
 func set_mobile_shadows(phone: bool) -> void:
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if phone else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -615,11 +595,13 @@ func _ready() -> void:
 	hud=Hud.new(); hud.game=self; layer.add_child(hud)
 	player_feedback=PlayerFeedback.new(); player_feedback.game=self; layer.add_child(player_feedback)
 	audio=SwingAudio.new(); add_child(audio)
-	music=AudioStreamPlayer.new(); music.name="CourseMusic"; music.volume_db=-21.0; add_child(music)
+	music = CourseMusic.new()
+	music.name = "CourseMusic"
+	add_child(music)
 	_load_leaderboard()
 	shared_records=SharedRecords.new(); shared_records.game=self; add_child(shared_records)
 	_load_preferences()
-	_start_music()
+	play_clubhouse_music()
 	ball_pos=course.tee; _sync_ball_visual()
 	_update_camera(1.0,true)
 	if is_web():
@@ -914,6 +896,7 @@ func build_current_hole() -> void:
 	# Practice uses its own central cup on Chinese Fir so all three fixed
 	# stations retain the intended lies when the tournament flag moves.
 	course.build(hole_index, round_tees, course_index, alternate or practice_active)
+	music.select("%s-%02d" % [Data.COURSES[course_index].id, hole_index + 1], sound_enabled)
 	if not course.boards.is_empty() and mode != CLOSEST_TO_PIN and not practice_active:
 		preload("res://game/augusta_boards.gd").post_scores(course.boards, players, round_holes)
 
@@ -1939,5 +1922,5 @@ func _input(event: InputEvent) -> void:
 			drag_current=event.position
 
 func _exit_tree() -> void:
-	if is_instance_valid(music): music.stop(); music.stream=null
+	if is_instance_valid(music): music.stop()
 	if is_instance_valid(audio): audio.stop()

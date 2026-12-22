@@ -37,7 +37,7 @@ const adminPaths = {'/admin/feedback':'feedback-admin.html','/admin/':'feedback-
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.wasm': 'application/wasm', '.pck': 'application/octet-stream',
   '.png': 'image/png', '.webp': 'image/webp', '.ttf': 'font/ttf', '.svg': 'image/svg+xml', '.webmanifest':'application/manifest+json',
-  '.zip': 'application/zip', '.txt': 'text/plain; charset=utf-8' };
+  '.ogg': 'audio/ogg', '.zip': 'application/zip', '.txt': 'text/plain; charset=utf-8' };
 const server = createServer(async (req, res) => {
   const pathname = new URL(req.url, 'http://localhost').pathname;
   if (pathname === '/api/leaderboard') return leaderboard(req, res);

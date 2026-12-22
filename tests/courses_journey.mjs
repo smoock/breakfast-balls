@@ -127,7 +127,8 @@ async function journey(id, mobile) {
     await press('play');
     await expect({ state: 'name_entry' });
     await press('confirmname');
-    await expect({ state: 'aim', course_id: id, hole_index: course.trio[0], round_tees: 1 });
+    await expect({ state: 'aim', course_id: id, hole_index: course.trio[0], round_tees: 1,
+      music_track: `${id}-${String(course.trio[0] + 1).padStart(2, '0')}` });
     const tee = await snapshot();
     assert.deepEqual(tee.round_holes, course.trio);
     const plans = JSON.parse(await readFile(new URL(`../game/courses/${id}.json`, import.meta.url), 'utf8'));
